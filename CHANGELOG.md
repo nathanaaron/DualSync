@@ -16,7 +16,7 @@ stable, complete build. Format loosely follows [Keep a Changelog](https://keepac
 
 ### Changed
 - Display handling split into detecting real changes and deciding what to do from the options;
-  tests updated – 33 in total.
+  tests updated – 32 in total.
 
 ## [0.10] – 2026-12-15
 
