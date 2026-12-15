@@ -12,6 +12,7 @@ single Windows app — like running two copies of the Hue Sync app.
 * **Start sync / Stop sync** — or from the tray icon menu. Closing the window keeps it running in the tray; use *Exit* in the tray menu to quit.
 * **Bridges** — tick a bridge to include it, untick to leave it out. This works while syncing too.
 * Per bridge: **Area** (entertainment area), **Brightness**, **Delay ms** (to line up a slower bridge).
+* Per bridge **Settings…**: **Saturation** 0–200 % (100 % = as captured), applied live with a before/after preview.
 * **Capture** picks the display; **Intensity** is the smoothing (Subtle … Intense), as in Hue Sync.
 * `HueDualSync.exe --minimized` starts in the tray.
 
@@ -27,6 +28,7 @@ HueDualSync.exe --cli pair <ip>              pair (press the link button within 
 HueDualSync.exe --cli list                   bridges, areas, channel positions
 HueDualSync.exe --cli area <bridge> <areaId> choose area
 HueDualSync.exe --cli enable <bridge> on|off select / deselect
+HueDualSync.exe --cli saturation <bridge> <%> colour saturation, 0–200
 HueDualSync.exe --cli sweep [s]              colour-sweep test
 HueDualSync.exe --cli sync [s]               headless screen sync
 ```

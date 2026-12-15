@@ -50,6 +50,7 @@ internal static class Cli
                 "list" => List().GetAwaiter().GetResult(),
                 "area" when a.Length >= 3 => SetArea(a[1], a[2]),
                 "enable" when a.Length >= 3 => SetEnabled(a[1], a[2] == "on"),
+                "saturation" when a.Length >= 3 => SetSaturation(a[1], int.Parse(a[2])),
                 "sweep" => Sweep(a.Length > 1 ? int.Parse(a[1]) : 10).GetAwaiter().GetResult(),
                 "sync" => Sync(a.Length > 1 ? int.Parse(a[1]) : 15).GetAwaiter().GetResult(),
                 _ => Usage()
@@ -70,6 +71,7 @@ internal static class Cli
               list                   show paired bridges and their entertainment areas
               area <bridge> <areaId> choose the entertainment area (bridge = name, ip or id)
               enable <bridge> on|off select / deselect a bridge
+              saturation <bridge> <0-200>  colour saturation in percent (100 = as captured)
               sweep [seconds]        stream a test colour sweep to the enabled bridges
               sync [seconds]         run screen sync headless for a while
             """);
@@ -124,6 +126,14 @@ internal static class Cli
     {
         var s = AppSettings.Load();
         Find(s, key).Enabled = on;
+        s.Save();
+        return 0;
+    }
+
+    private static int SetSaturation(string key, int percent)
+    {
+        var s = AppSettings.Load();
+        Find(s, key).Saturation = Math.Clamp(percent, 0, 200);
         s.Save();
         return 0;
     }

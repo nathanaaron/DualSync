@@ -14,6 +14,7 @@ public sealed class BridgePanel : UserControl
     private readonly Label _briValue = new() { AutoSize = true, Margin = new Padding(0, 11, 6, 0), Width = 40 };
     private readonly NumericUpDown _delay = new() { Minimum = 0, Maximum = 2000, Increment = 10, Width = 75, Margin = new Padding(3, 8, 3, 3) };
     private readonly Button _refresh = Theme.Button("↻");
+    private readonly Button _settings = Theme.Button("Settings…");
     private readonly Button _remove = Theme.Button("Remove");
     private bool _loading;
 
@@ -52,7 +53,7 @@ public sealed class BridgePanel : UserControl
         bottom.Controls.AddRange([
             Caption("Area"), _area, _refresh,
             Caption("Brightness"), _bri, _briValue,
-            Caption("Delay ms"), _delay, _remove]);
+            Caption("Delay ms"), _delay, _settings, _remove]);
 
         var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
         stack.Controls.AddRange([top, bottom]);
@@ -61,6 +62,7 @@ public sealed class BridgePanel : UserControl
         new ToolTip().SetToolTip(_enabled, "Include this bridge when syncing (can be toggled while syncing)");
         new ToolTip().SetToolTip(_delay, "Delay this bridge's lights to line them up with the other bridge");
         new ToolTip().SetToolTip(_refresh, "Reload entertainment areas from the bridge");
+        new ToolTip().SetToolTip(_settings, "Colour settings for this bridge (saturation)");
 
         _enabled.CheckedChanged += (_, _) => { _b.Enabled = _enabled.Checked; BridgeEnabledChanged?.Invoke(_b); };
         _bri.ValueChanged += (_, _) => { _b.Brightness = _bri.Value; _briValue.Text = $"{_bri.Value}%"; SettingsChanged?.Invoke(_b); };
@@ -74,6 +76,11 @@ public sealed class BridgePanel : UserControl
         };
         _refresh.Click += async (_, _) => await LoadAreasAsync();
         _remove.Click += (_, _) => RemoveRequested?.Invoke(_b);
+        _settings.Click += (_, _) =>
+        {
+            using var dlg = new BridgeSettingsDialog(_b);
+            if (dlg.ShowDialog(FindForm()) == DialogResult.OK) SettingsChanged?.Invoke(_b);   // saves
+        };
         Load += async (_, _) => await LoadAreasAsync();
     }
 

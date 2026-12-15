@@ -29,6 +29,7 @@ public sealed class BridgeSettings
     public string EntertainmentAreaName { get; set; } = "";
     public int Brightness { get; set; } = 100;   // percent
     public int DelayMs { get; set; } = 0;        // extra delay to line bridges up
+    public int Saturation { get; set; } = 100;   // percent: 0 = greyscale, 100 = as captured, 200 = twice as vivid
 
     [JsonIgnore]
     public string ClientKey

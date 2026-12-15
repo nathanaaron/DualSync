@@ -137,10 +137,15 @@ public sealed class BridgeSession
             {
                 float alpha = ScreenMapping.SmoothingAlpha(_intensity());
                 float bri = Math.Clamp(_cfg.Brightness, 0, 100) / 100f;
+                float sat = Math.Clamp(_cfg.Saturation, 0, 200) / 100f;
                 for (int i = 0; i < smoothed.Length; i++)
-                {
                     smoothed[i] += (target[i] - smoothed[i]) * alpha;
-                    output[i] = smoothed[i] * bri;
+                for (int ch = 0; ch < smoothed.Length; ch += 3)
+                {
+                    var px = output.AsSpan(ch, 3);
+                    smoothed.AsSpan(ch, 3).CopyTo(px);
+                    ScreenMapping.ApplySaturation(px, sat);
+                    for (int c = 0; c < 3; c++) px[c] *= bri;
                 }
                 try
                 {
@@ -253,6 +258,18 @@ public static class ScreenMapping
         float left = Math.Clamp(cx - w / 2, 0, 1 - w);
         float top = Math.Clamp(cy - h / 2, 0, 1 - h);
         return new RectangleF(left, top, w, h);
+    }
+
+    /// <summary>
+    /// Scale saturation of one RGB colour (0..1) around its luminance, keeping brightness.
+    /// factor 0 = grey, 1 = unchanged, 2 = twice as far from grey. Results are clamped to 0..1.
+    /// </summary>
+    public static void ApplySaturation(Span<float> rgb, float factor)
+    {
+        if (factor == 1f) return;
+        float luma = 0.2126f * rgb[0] + 0.7152f * rgb[1] + 0.0722f * rgb[2];
+        for (int i = 0; i < 3; i++)
+            rgb[i] = Math.Clamp(luma + (rgb[i] - luma) * factor, 0f, 1f);
     }
 
     /// <summary>Per-send (50 Hz) exponential smoothing factor.</summary>
