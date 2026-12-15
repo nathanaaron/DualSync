@@ -38,6 +38,20 @@ public sealed class BridgeSettings
     public const int MaxSaturation = 300;
     public const int MaxColourSaturation = 200;
 
+    // White balance: gain per output channel, percent
+    public int WhiteRed { get; set; } = 100;
+    public int WhiteGreen { get; set; } = 100;
+    public int WhiteBlue { get; set; } = 100;
+    public const int MinWhite = 50;
+    public const int MaxWhite = 150;
+
+    private volatile bool _whitePreview;
+    /// <summary>
+    /// While true (only while a white-balance slider is being adjusted) this bridge's lights show white
+    /// through the white balance instead of the screen. Never saved.
+    /// </summary>
+    [JsonIgnore] public bool WhitePreview { get => _whitePreview; set => _whitePreview = value; }
+
     [JsonIgnore]
     public string ClientKey
     {

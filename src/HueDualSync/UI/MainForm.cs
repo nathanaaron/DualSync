@@ -136,6 +136,7 @@ public sealed class MainForm : Form
     private void AddBridgePanel(BridgeSettings b)
     {
         var p = new BridgePanel(b) { Margin = new Padding(3, 3, 3, 6) };
+        p.IsStreaming = () => _engine.SessionFor(b.Id)?.State == SessionState.Streaming;
         p.SettingsChanged += _ => Save();
         p.BridgeEnabledChanged += async x =>
         {

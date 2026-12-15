@@ -11,8 +11,8 @@ Planned changes and known bugs. Move items to `CHANGELOG.md` when they ship.
 - [ ] Global hotkey to start/stop sync.
 - [ ] Find bridges automatically (mDNS / Hue discovery) instead of typing the IP.
 - [ ] Follow a bridge whose IP changes (look it up again by bridge id instead of needing a re-pair).
-- [ ] Per-bridge white balance (red / green / blue gain), alongside the per-colour saturation, for
-      strips whose whites have a tint.
+- [ ] Per-light white balance / saturation (currently per bridge), for mixed light models on one bridge.
+- [ ] White-balance preview without syncing (start a short stream just for the preview).
 - [ ] Letterbox / black-bar detection so lights don't go dark for widescreen films
       (ScreenCapture.NET has `BlackBarDetection`).
 - [ ] HDR content: test and offer the capture library's HDR tone-mapping (`CaptureHdr`).
@@ -34,6 +34,7 @@ Planned changes and known bugs. Move items to `CHANGELOG.md` when they ship.
       0,0) – diyHue-side, harmless.
 - [ ] diyHue logs `last_button_press is not current_time, please check timezone setting` for pairing
       attempts made before the link button is pressed – diyHue-side, cosmetic.
+- [ ] Collapsible section headers in the settings window draw a button border in dark mode (cosmetic).
 - [ ] Desktop shortcut can keep showing the old generic icon until Windows' icon cache refreshes
       (sign out and in).
 - [ ] The commit messages of v0.1 and v0.2 still say "v0.1a" / "v0.1b" (cosmetic; history not rewritten).

@@ -14,6 +14,8 @@ single Windows app — like running two copies of the Hue Sync app.
 * Per bridge: **Area** (entertainment area), **Brightness**, **Delay ms** (to line up a slower bridge).
 * Per bridge **Settings…**: overall **Saturation** 0–300 % (100 % = as captured) plus per-colour **Red / Green / Blue**
   saturation 0–200 % (blended by hue, multiplied on top of overall), applied live with a before/after preview.
+  **White balance** (red / green / blue gain 50–150 %): while you hold a white-balance slider that bridge's lights
+  show white so you can match them to your other lights, and return to the picture when you let go.
   The settings window stays open (and on top) when the main window is minimised.
 * **Capture** picks the display; **Intensity** is the smoothing (Subtle … Intense), as in Hue Sync.
 * `HueDualSync.exe --minimized` starts in the tray.
@@ -31,6 +33,7 @@ HueDualSync.exe --cli list                   bridges, areas, channel positions
 HueDualSync.exe --cli area <bridge> <areaId> choose area
 HueDualSync.exe --cli enable <bridge> on|off select / deselect
 HueDualSync.exe --cli saturation <bridge> <overall> [r g b]  saturation %, overall 0–300, per colour 0–200
+HueDualSync.exe --cli whitebalance <bridge> <r> <g> <b>     white balance gains %, 50–150
 HueDualSync.exe --cli sweep [s]              colour-sweep test
 HueDualSync.exe --cli sync [s]               headless screen sync
 ```

@@ -82,3 +82,52 @@ public class ColourTests
         Assert.Equal(new SaturationTuning(3f, 0f, 2f, 1f), t);
     }
 }
+
+public class WhiteBalanceTests
+{
+    [Fact]
+    public void Gains_scale_each_channel_and_clamp()
+    {
+        float[] c = [0.8f, 0.5f, 0.9f];
+        ScreenMapping.ApplyWhiteBalance(c, new WhiteBalance(1.5f, 0.5f, 1f));
+        Assert.Equal(1f, c[0], 4);      // 1.2 clamped
+        Assert.Equal(0.25f, c[1], 4);
+        Assert.Equal(0.9f, c[2], 4);
+    }
+
+    [Fact]
+    public void White_preview_sends_white_through_white_balance_and_brightness()
+    {
+        float[] picture = [0.2f, 0.7f, 0.1f], output = new float[3];
+        ScreenMapping.ComposeOutput(picture, output, new SaturationTuning(3, 2, 2, 2), new WhiteBalance(1f, 0.9f, 0.6f), 0.5f, showWhite: true);
+        Assert.Equal([0.5f, 0.45f, 0.3f], output);   // saturation is ignored for white
+    }
+
+    [Fact]
+    public void Normal_output_applies_saturation_then_white_balance_then_brightness()
+    {
+        float[] picture = [0.6f, 0.4f, 0.4f], expected = [0.6f, 0.4f, 0.4f], output = new float[3];
+        var sat = new SaturationTuning(1.5f, 1, 1, 1);
+        var wb = new WhiteBalance(0.8f, 1f, 1.2f);
+        ScreenMapping.ApplySaturation(expected, sat);
+        ScreenMapping.ApplyWhiteBalance(expected, wb);
+        for (int i = 0; i < 3; i++) expected[i] *= 0.7f;
+        ScreenMapping.ComposeOutput(picture, output, sat, wb, 0.7f, showWhite: false);
+        for (int i = 0; i < 3; i++) Assert.Equal(expected[i], output[i], 5);
+    }
+
+    [Fact]
+    public void Defaults_and_ranges()
+    {
+        var old = System.Text.Json.JsonSerializer.Deserialize<BridgeSettings>("""{"Name":"x"}""")!;
+        Assert.Equal(new WhiteBalance(1f, 1f, 1f), WhiteBalance.From(old));
+        Assert.Equal(new WhiteBalance(0.5f, 1.5f, 1f), WhiteBalance.From(new BridgeSettings { WhiteRed = 0, WhiteGreen = 999, WhiteBlue = 100 }));
+    }
+
+    [Fact]
+    public void White_preview_is_never_saved()
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(new BridgeSettings { WhitePreview = true });
+        Assert.DoesNotContain("WhitePreview", json);
+    }
+}

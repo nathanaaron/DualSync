@@ -3,6 +3,25 @@
 All notable changes to HueDualSync. Versions are numeric (v0.1, v0.2, …); v1.0 will be the first
 stable, complete build. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.7] – 2026-12-15
+
+### Added
+- **White balance** per bridge: red, green and blue gains (50–150 %, default 100 %), applied after
+  saturation and before brightness. Meant for lights whose whites have a tint.
+- **Hold-to-white preview**: while a white-balance slider is held (or nudged with the keyboard or
+  mouse wheel), that bridge's lights show white through the white balance so they can be matched to
+  other lights; they return to the picture as soon as the slider is released. Needs sync running;
+  the window says so otherwise. The preview is never saved and is cleared if the window closes.
+- "White as sent" swatch in the white-balance section; the saturation preview now includes white balance.
+- CLI: `--cli whitebalance <bridge> <red> <green> <blue>`.
+- 5 more unit tests (white balance, output order, white preview, defaults) – 18 in total.
+
+### Changed
+- The settings window is organised in collapsible sections (**Saturation**, **White balance**) that
+  work as an accordion – one open at a time, so the window always fits on screen. The open section
+  is remembered while the app runs.
+- **Reset all to 100%** and **Cancel** now cover white balance too.
+
 ## [0.6] – 2026-12-15
 
 ### Changed
@@ -89,6 +108,7 @@ each selectable on its own. Tested against diyHue.
 - `--cli` mode: `pair`, `list`, `area`, `enable`, `sweep` (test colours), `sync` (headless).
 - Verified on diyHue: 50 fps, 0 dropped frames, lights restored when the stream stops.
 
+[0.7]: https://github.com/nathanaaron/DualSync/compare/v0.6...v0.7
 [0.6]: https://github.com/nathanaaron/DualSync/compare/v0.5...v0.6
 [0.5]: https://github.com/nathanaaron/DualSync/compare/v0.4...v0.5
 [0.4]: https://github.com/nathanaaron/DualSync/compare/v0.3...v0.4

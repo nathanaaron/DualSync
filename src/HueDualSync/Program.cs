@@ -51,6 +51,7 @@ internal static class Cli
                 "area" when a.Length >= 3 => SetArea(a[1], a[2]),
                 "enable" when a.Length >= 3 => SetEnabled(a[1], a[2] == "on"),
                 "saturation" when a.Length >= 3 => SetSaturation(a[1], a.Skip(2).Select(int.Parse).ToArray()),
+                "whitebalance" when a.Length >= 5 => SetWhiteBalance(a[1], int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4])),
                 "sweep" => Sweep(a.Length > 1 ? int.Parse(a[1]) : 10).GetAwaiter().GetResult(),
                 "sync" => Sync(a.Length > 1 ? int.Parse(a[1]) : 15).GetAwaiter().GetResult(),
                 _ => Usage()
@@ -72,6 +73,7 @@ internal static class Cli
               area <bridge> <areaId> choose the entertainment area (bridge = name, ip or id)
               enable <bridge> on|off select / deselect a bridge
               saturation <bridge> <overall 0-300> [red green blue 0-200]  saturation in percent (100 = as captured)
+              whitebalance <bridge> <red> <green> <blue>  white balance gains in percent, 50-150
               sweep [seconds]        stream a test colour sweep to the enabled bridges
               sync [seconds]         run screen sync headless for a while
             """);
@@ -143,6 +145,18 @@ internal static class Cli
         }
         s.Save();
         Console.WriteLine($"{b.Name}: overall {b.Saturation}%, red {b.SaturationRed}%, green {b.SaturationGreen}%, blue {b.SaturationBlue}%");
+        return 0;
+    }
+
+    private static int SetWhiteBalance(string key, int r, int g, int b)
+    {
+        var s = AppSettings.Load();
+        var x = Find(s, key);
+        x.WhiteRed = Math.Clamp(r, BridgeSettings.MinWhite, BridgeSettings.MaxWhite);
+        x.WhiteGreen = Math.Clamp(g, BridgeSettings.MinWhite, BridgeSettings.MaxWhite);
+        x.WhiteBlue = Math.Clamp(b, BridgeSettings.MinWhite, BridgeSettings.MaxWhite);
+        s.Save();
+        Console.WriteLine($"{x.Name}: white balance red {x.WhiteRed}%, green {x.WhiteGreen}%, blue {x.WhiteBlue}%");
         return 0;
     }
 

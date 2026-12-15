@@ -138,15 +138,13 @@ public sealed class BridgeSession
                 float alpha = ScreenMapping.SmoothingAlpha(_intensity());
                 float bri = Math.Clamp(_cfg.Brightness, 0, 100) / 100f;
                 var sat = SaturationTuning.From(_cfg);
+                var wb = WhiteBalance.From(_cfg);
+                bool white = _cfg.WhitePreview;
+                // keep following the picture during a white preview, so letting go returns straight to it
                 for (int i = 0; i < smoothed.Length; i++)
                     smoothed[i] += (target[i] - smoothed[i]) * alpha;
                 for (int ch = 0; ch < smoothed.Length; ch += 3)
-                {
-                    var px = output.AsSpan(ch, 3);
-                    smoothed.AsSpan(ch, 3).CopyTo(px);
-                    ScreenMapping.ApplySaturation(px, sat);
-                    for (int c = 0; c < 3; c++) px[c] *= bri;
-                }
+                    ScreenMapping.ComposeOutput(smoothed.AsSpan(ch, 3), output.AsSpan(ch, 3), sat, wb, bri, white);
                 try
                 {
                     _stream?.Send(_channelIds, output);
@@ -253,8 +251,42 @@ public readonly record struct SaturationTuning(float Overall, float Red, float G
         Math.Clamp(b.SaturationBlue, 0, BridgeSettings.MaxColourSaturation) / 100f);
 }
 
+/// <summary>White-balance gains per output channel (1 = unchanged).</summary>
+public readonly record struct WhiteBalance(float Red, float Green, float Blue)
+{
+    public static WhiteBalance From(BridgeSettings b) => new(
+        Math.Clamp(b.WhiteRed, BridgeSettings.MinWhite, BridgeSettings.MaxWhite) / 100f,
+        Math.Clamp(b.WhiteGreen, BridgeSettings.MinWhite, BridgeSettings.MaxWhite) / 100f,
+        Math.Clamp(b.WhiteBlue, BridgeSettings.MinWhite, BridgeSettings.MaxWhite) / 100f);
+}
+
 public static class ScreenMapping
 {
+    /// <summary>Scale each channel by its white-balance gain, clamped to 0..1.</summary>
+    public static void ApplyWhiteBalance(Span<float> rgb, in WhiteBalance wb)
+    {
+        rgb[0] = Math.Clamp(rgb[0] * wb.Red, 0f, 1f);
+        rgb[1] = Math.Clamp(rgb[1] * wb.Green, 0f, 1f);
+        rgb[2] = Math.Clamp(rgb[2] * wb.Blue, 0f, 1f);
+    }
+
+    /// <summary>
+    /// Final colour sent for one channel: saturation, then white balance, then brightness.
+    /// With <paramref name="showWhite"/> the picture is replaced by full white (used while white balance is adjusted).
+    /// </summary>
+    public static void ComposeOutput(ReadOnlySpan<float> picture, Span<float> output, in SaturationTuning sat,
+                                     in WhiteBalance wb, float brightness, bool showWhite)
+    {
+        if (showWhite) output.Fill(1f);
+        else
+        {
+            picture.CopyTo(output);
+            ApplySaturation(output, sat);
+        }
+        ApplyWhiteBalance(output, wb);
+        for (int c = 0; c < 3; c++) output[c] *= brightness;
+    }
+
     /// <summary>
     /// Map an entertainment-area position to the screen region it samples.
     /// x: -1 left … 1 right. z: -1 floor … 1 ceiling → bottom … top of the screen.
