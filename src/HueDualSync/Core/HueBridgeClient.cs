@@ -1,0 +1,144 @@
+using System.Net.Http.Json;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace HueDualSync.Core;
+
+public sealed record ChannelPosition(double X, double Y, double Z);
+public sealed record EntertainmentChannel(int ChannelId, ChannelPosition Position, int MemberCount);
+public sealed record EntertainmentArea(string Id, string Name, string Status, IReadOnlyList<EntertainmentChannel> Channels)
+{
+    public override string ToString() => $"{Name} ({Channels.Count} ch)";
+}
+public sealed record BridgeInfo(string Name, string BridgeId, string ModelId, string SwVersion);
+
+public sealed class LinkButtonNotPressedException() : Exception("The link button has not been pressed.");
+
+/// <summary>
+/// REST access to a Hue bridge or diyHue (both speak the same API).
+/// HTTPS is used throughout; the certificate is pinned by SHA-256 after pairing.
+/// </summary>
+public sealed class HueBridgeClient : IDisposable
+{
+    private readonly HttpClient _http;
+    private readonly string _ip;
+    private string? _seenCertSha256;
+
+    public string? SeenCertSha256 => _seenCertSha256;
+
+    /// <param name="pinnedCertSha256">Expected certificate hash, or empty to accept and record whatever is presented (pairing).</param>
+    public HueBridgeClient(string ip, string? appKey, string? pinnedCertSha256)
+    {
+        _ip = ip.Trim();
+        var handler = new SocketsHttpHandler
+        {
+            ConnectTimeout = TimeSpan.FromSeconds(4),
+            SslOptions = new SslClientAuthenticationOptions
+            {
+                // Bridges use self-signed / Signify-CA certificates whose name is the bridge id, not the IP.
+                // Instead of CA validation we pin the exact certificate seen when pairing.
+                RemoteCertificateValidationCallback = (_, cert, _, _) =>
+                {
+                    if (cert is null) return false;
+                    var sha = Convert.ToHexString(SHA256.HashData(cert.GetRawCertData()));
+                    _seenCertSha256 = sha;
+                    return string.IsNullOrEmpty(pinnedCertSha256) || string.Equals(sha, pinnedCertSha256, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+        };
+        _http = new HttpClient(handler) { BaseAddress = new Uri($"https://{_ip}/"), Timeout = TimeSpan.FromSeconds(8) };
+        if (!string.IsNullOrEmpty(appKey))
+            _http.DefaultRequestHeaders.Add("hue-application-key", appKey);
+    }
+
+    public static HueBridgeClient For(BridgeSettings b) => new(b.Ip, b.Username, b.CertSha256);
+
+    public async Task<BridgeInfo> GetInfoAsync(CancellationToken ct = default)
+    {
+        var j = await _http.GetFromJsonAsync<JsonObject>("api/config", ct) ?? throw new InvalidOperationException("Empty response from bridge");
+        return new BridgeInfo(
+            (string?)j["name"] ?? "Hue bridge",
+            (string?)j["bridgeid"] ?? "",
+            (string?)j["modelid"] ?? "",
+            (string?)j["swversion"] ?? "");
+    }
+
+    /// <summary>One pairing attempt. Throws <see cref="LinkButtonNotPressedException"/> until the button is pressed.</summary>
+    public async Task<(string Username, string ClientKey)> TryPairAsync(string deviceType, CancellationToken ct = default)
+    {
+        var resp = await _http.PostAsJsonAsync("api", new { devicetype = deviceType, generateclientkey = true }, ct);
+        var arr = await resp.Content.ReadFromJsonAsync<JsonArray>(ct);
+        var first = arr?.FirstOrDefault() as JsonObject;
+        if (first?["success"] is JsonObject ok)
+        {
+            var user = (string?)ok["username"];
+            var key = (string?)ok["clientkey"];
+            if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(key))
+                throw new InvalidOperationException("Bridge paired but returned no entertainment client key (streaming unsupported?)");
+            return (user, key);
+        }
+        if (first?["error"] is JsonObject err)
+        {
+            if ((int?)err["type"] == 101) throw new LinkButtonNotPressedException();
+            throw new InvalidOperationException($"Bridge error: {(string?)err["description"]}");
+        }
+        throw new InvalidOperationException($"Unexpected pairing response: {arr?.ToJsonString()}");
+    }
+
+    public async Task<IReadOnlyList<EntertainmentArea>> GetEntertainmentAreasAsync(CancellationToken ct = default)
+    {
+        var j = await GetV2Async("clip/v2/resource/entertainment_configuration", ct);
+        var list = new List<EntertainmentArea>();
+        foreach (var node in j["data"]?.AsArray() ?? new JsonArray())
+        {
+            if (node is not JsonObject a) continue;
+            var channels = new List<EntertainmentChannel>();
+            foreach (var c in a["channels"]?.AsArray() ?? new JsonArray())
+            {
+                if (c is not JsonObject ch) continue;
+                var p = ch["position"] as JsonObject;
+                channels.Add(new EntertainmentChannel(
+                    (int?)ch["channel_id"] ?? 0,
+                    new ChannelPosition(Num(p?["x"]), Num(p?["y"]), Num(p?["z"])),
+                    ch["members"]?.AsArray().Count ?? 0));
+            }
+            list.Add(new EntertainmentArea(
+                (string?)a["id"] ?? "",
+                (string?)a["metadata"]?["name"] ?? (string?)a["name"] ?? "Entertainment area",
+                (string?)a["status"] ?? "",
+                channels));
+        }
+        return list;
+    }
+
+    public Task StartStreamingAsync(string areaId, CancellationToken ct = default) => PutActionAsync(areaId, "start", ct);
+    public Task StopStreamingAsync(string areaId, CancellationToken ct = default) => PutActionAsync(areaId, "stop", ct);
+
+    private async Task PutActionAsync(string areaId, string action, CancellationToken ct)
+    {
+        var resp = await _http.PutAsJsonAsync($"clip/v2/resource/entertainment_configuration/{areaId}", new { action }, ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Bridge refused '{action}' ({(int)resp.StatusCode}): {Trim(body)}");
+        var j = JsonNode.Parse(body) as JsonObject;
+        if (j?["errors"] is JsonArray errs && errs.Count > 0)
+            throw new InvalidOperationException($"Bridge refused '{action}': {Trim(errs.ToJsonString())}");
+    }
+
+    private async Task<JsonObject> GetV2Async(string path, CancellationToken ct)
+    {
+        var resp = await _http.GetAsync(path, ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"GET {path} failed ({(int)resp.StatusCode}): {Trim(body)}");
+        return JsonNode.Parse(body) as JsonObject ?? new JsonObject();
+    }
+
+    private static double Num(JsonNode? n) => n is null ? 0 : n.GetValueKind() == JsonValueKind.Number ? n.GetValue<double>() : 0;
+    private static string Trim(string s) => s.Length > 300 ? s[..300] + "…" : s;
+
+    public void Dispose() => _http.Dispose();
+}

@@ -1,0 +1,266 @@
+using System.Diagnostics;
+
+namespace HueDualSync.Core;
+
+public enum SessionState { Starting, Streaming, Reconnecting, Stopped, Failed }
+
+/// <summary>
+/// Streams to one bridge: maps each entertainment channel to a screen region, keeps a short
+/// history of targets for the per-bridge delay, smooths, and sends at ~50 Hz.
+/// </summary>
+public sealed class BridgeSession
+{
+    private const int SendHz = 50;
+
+    private readonly BridgeSettings _cfg;
+    private readonly Func<Intensity> _intensity;
+    private readonly object _gate = new();
+    private readonly Queue<(long Ticks, float[] Rgb)> _history = new();
+    private float[] _latest = [];
+    private int[] _channelIds = [];
+    private RectangleF[] _regions = [];
+    private EntertainmentArea? _area;
+    private EntertainmentStream? _stream;
+    private Thread? _sender;
+    private volatile bool _running;
+
+    public SessionState State { get; private set; } = SessionState.Stopped;
+    public string StatusText { get; private set; } = "Idle";
+    public double SendFps { get; private set; }
+    public string BridgeId => _cfg.Id;
+    public EntertainmentArea? Area => _area;
+    public event Action<BridgeSession>? Changed;
+
+    public BridgeSession(BridgeSettings cfg, Func<Intensity> intensity)
+    {
+        _cfg = cfg;
+        _intensity = intensity;
+    }
+
+    public async Task StartAsync()
+    {
+        if (_running) return;
+        _running = true;
+        SetState(SessionState.Starting, "Connecting…");
+        try
+        {
+            await ConnectAsync();
+            _sender = new Thread(SendLoop) { IsBackground = true, Name = $"Send {_cfg.Name}", Priority = ThreadPriority.AboveNormal };
+            _sender.Start();
+        }
+        catch (Exception ex)
+        {
+            _running = false;
+            await SafeStopRemoteAsync();
+            SetState(SessionState.Failed, Describe(ex));
+            Log.Write($"[{_cfg.Name}] start failed: {ex}");
+        }
+    }
+
+    private async Task ConnectAsync()
+    {
+        using var client = HueBridgeClient.For(_cfg);
+        var areas = await client.GetEntertainmentAreasAsync();
+        var area = areas.FirstOrDefault(a => a.Id == _cfg.EntertainmentAreaId)
+                   ?? throw new InvalidOperationException(areas.Count == 0
+                       ? "This bridge has no entertainment areas"
+                       : "Choose an entertainment area for this bridge");
+        if (area.Channels.Count == 0) throw new InvalidOperationException($"'{area.Name}' has no lights");
+        _area = area;
+        _cfg.EntertainmentAreaName = area.Name;
+
+        _channelIds = area.Channels.Select(c => c.ChannelId).Take(EntertainmentStream.MaxChannels).ToArray();
+        _regions = area.Channels.Take(_channelIds.Length).Select(c => ScreenMapping.RegionFor(c.Position)).ToArray();
+        lock (_gate) { _history.Clear(); _latest = new float[_channelIds.Length * 3]; }
+
+        await client.StartStreamingAsync(area.Id);
+        Log.Write($"[{_cfg.Name}] streaming started on '{area.Name}', channels: " +
+                  string.Join(", ", area.Channels.Select(c => $"{c.ChannelId}@({c.Position.X:0.##},{c.Position.Y:0.##},{c.Position.Z:0.##})")));
+
+        _stream = await Task.Run(() => EntertainmentStream.Connect(_cfg.Ip, _cfg.Username, _cfg.ClientKey, area.Id, _channelIds.Length));
+        SetState(SessionState.Streaming, $"Streaming to '{area.Name}' ({_channelIds.Length} lights)");
+        Log.Write($"[{_cfg.Name}] DTLS connected");
+    }
+
+    /// <summary>Called on the capture thread for every new screen frame.</summary>
+    public void OnScreen(ScreenImage image)
+    {
+        var regions = _regions;
+        if (!_running || regions.Length == 0) return;
+        var rgb = new float[regions.Length * 3];
+        for (int i = 0; i < regions.Length; i++)
+            image.Average(regions[i], rgb.AsSpan(i * 3, 3));
+        PushTargets(rgb);
+    }
+
+    /// <summary>Set target colours directly (0..1, 3 per channel, channel order of the area). Used by the test sweep.</summary>
+    public void PushTargets(float[] rgb)
+    {
+        lock (_gate)
+        {
+            if (rgb.Length != _latest.Length) return;
+            _history.Enqueue((Stopwatch.GetTimestamp(), rgb));
+            while (_history.Count > 400) _history.Dequeue(); // ~4 s at 100 fps; delay is capped at 2 s
+        }
+    }
+
+    public int ChannelCount => _channelIds.Length;
+
+    private float[]? TargetFor(long nowTicks)
+    {
+        long cutoff = nowTicks - (long)(Math.Clamp(_cfg.DelayMs, 0, 2000) / 1000.0 * Stopwatch.Frequency);
+        lock (_gate)
+        {
+            float[]? pick = null;
+            // drop entries older than the newest one that is already due
+            while (_history.Count > 0 && _history.Peek().Ticks <= cutoff)
+                pick = _history.Dequeue().Rgb;
+            if (pick != null) _latest = pick;
+            return _latest;
+        }
+    }
+
+    private void SendLoop()
+    {
+        var smoothed = new float[_channelIds.Length * 3];
+        var output = new float[smoothed.Length];
+        var period = TimeSpan.FromSeconds(1.0 / SendHz);
+        var clock = Stopwatch.StartNew();
+        var fpsClock = Stopwatch.StartNew();
+        int sent = 0, consecutiveErrors = 0;
+        long next = 0;
+
+        while (_running)
+        {
+            var target = TargetFor(Stopwatch.GetTimestamp());
+            if (target != null && target.Length == smoothed.Length)
+            {
+                float alpha = ScreenMapping.SmoothingAlpha(_intensity());
+                float bri = Math.Clamp(_cfg.Brightness, 0, 100) / 100f;
+                for (int i = 0; i < smoothed.Length; i++)
+                {
+                    smoothed[i] += (target[i] - smoothed[i]) * alpha;
+                    output[i] = smoothed[i] * bri;
+                }
+                try
+                {
+                    _stream?.Send(_channelIds, output);
+                    sent++;
+                    consecutiveErrors = 0;
+                }
+                catch (Exception ex)
+                {
+                    if (++consecutiveErrors == 1) Log.Write($"[{_cfg.Name}] send error: {ex.Message}");
+                    if (consecutiveErrors >= SendHz) // ~1 s of failures: reconnect
+                    {
+                        Reconnect();
+                        consecutiveErrors = 0;
+                    }
+                }
+            }
+
+            if (fpsClock.ElapsedMilliseconds >= 1000)
+            {
+                SendFps = sent * 1000.0 / fpsClock.ElapsedMilliseconds;
+                sent = 0;
+                fpsClock.Restart();
+                Changed?.Invoke(this);
+            }
+
+            next += period.Ticks;
+            var wait = TimeSpan.FromTicks(next) - clock.Elapsed;
+            if (wait > TimeSpan.Zero) Thread.Sleep(wait);
+            else if (wait < -period * 5) next = clock.Elapsed.Ticks; // fell behind, don't burst
+        }
+    }
+
+    private void Reconnect()
+    {
+        SetState(SessionState.Reconnecting, "Connection lost, reconnecting…");
+        _stream?.Dispose();
+        _stream = null;
+        while (_running)
+        {
+            try
+            {
+                SafeStopRemoteAsync().GetAwaiter().GetResult();
+                ConnectAsync().GetAwaiter().GetResult();
+                return;
+            }
+            catch (Exception ex)
+            {
+                SetState(SessionState.Reconnecting, $"Reconnecting… ({Describe(ex)})");
+                for (int i = 0; i < 30 && _running; i++) Thread.Sleep(100);
+            }
+        }
+    }
+
+    public async Task StopAsync()
+    {
+        if (!_running && _stream is null) { SetState(SessionState.Stopped, "Idle"); return; }
+        _running = false;
+        _sender?.Join(2000);
+        _sender = null;
+        _stream?.Dispose();
+        _stream = null;
+        await SafeStopRemoteAsync();
+        SendFps = 0;
+        SetState(SessionState.Stopped, "Idle");
+        Log.Write($"[{_cfg.Name}] stopped");
+    }
+
+    private async Task SafeStopRemoteAsync()
+    {
+        if (_area is null) return;
+        try
+        {
+            using var client = HueBridgeClient.For(_cfg);
+            await client.StopStreamingAsync(_area.Id);
+        }
+        catch (Exception ex) { Log.Write($"[{_cfg.Name}] stop request failed: {ex.Message}"); }
+    }
+
+    private void SetState(SessionState s, string text)
+    {
+        State = s;
+        StatusText = text;
+        Changed?.Invoke(this);
+    }
+
+    private static string Describe(Exception ex) => ex switch
+    {
+        HttpRequestException h when h.InnerException is System.Security.Authentication.AuthenticationException
+            => "Bridge certificate changed since pairing – re-pair the bridge",
+        HttpRequestException h => $"Bridge not reachable ({h.Message})",
+        TaskCanceledException => "Bridge did not answer in time",
+        Org.BouncyCastle.Tls.TlsTimeoutException => "Entertainment handshake timed out",
+        _ => ex.Message
+    };
+}
+
+public static class ScreenMapping
+{
+    /// <summary>
+    /// Map an entertainment-area position to the screen region it samples.
+    /// x: -1 left … 1 right. z: -1 floor … 1 ceiling → bottom … top of the screen.
+    /// y (front/back) is not used for the region; lights behind you mirror the same side.
+    /// </summary>
+    public static RectangleF RegionFor(ChannelPosition p)
+    {
+        const float w = 0.34f, h = 0.40f;
+        float cx = (float)Math.Clamp((p.X + 1) / 2, 0, 1);
+        float cy = (float)Math.Clamp((1 - p.Z) / 2, 0, 1);
+        float left = Math.Clamp(cx - w / 2, 0, 1 - w);
+        float top = Math.Clamp(cy - h / 2, 0, 1 - h);
+        return new RectangleF(left, top, w, h);
+    }
+
+    /// <summary>Per-send (50 Hz) exponential smoothing factor.</summary>
+    public static float SmoothingAlpha(Intensity i) => i switch
+    {
+        Intensity.Subtle => 0.05f,
+        Intensity.Moderate => 0.12f,
+        Intensity.High => 0.25f,
+        _ => 0.55f
+    };
+}
