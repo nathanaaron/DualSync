@@ -11,6 +11,27 @@ public enum Intensity { Subtle, Moderate, High, Intense }
 
 public enum AppTheme { Dark, Light, System }
 
+/// <summary>
+/// Colour adjustments for all of a bridge's lights, or for one light on top of those.
+/// Percentages are 100 = unchanged; temperature and tint are 0 = unchanged.
+/// </summary>
+public sealed record LightAdjust
+{
+    public int Saturation { get; init; } = 100;
+    public int SaturationRed { get; init; } = 100;
+    public int SaturationGreen { get; init; } = 100;
+    public int SaturationBlue { get; init; } = 100;
+    /// <summary>-100 cooler … +100 warmer.</summary>
+    public int Temperature { get; init; }
+    /// <summary>-100 greener … +100 more magenta.</summary>
+    public int Tint { get; init; }
+    public int WhiteRed { get; init; } = 100;
+    public int WhiteGreen { get; init; } = 100;
+    public int WhiteBlue { get; init; } = 100;
+
+    public static readonly LightAdjust Neutral = new();
+}
+
 /// <summary>One paired bridge. Brightness/delay are read live by the sync engine.</summary>
 public sealed class BridgeSettings
 {
@@ -44,6 +65,38 @@ public sealed class BridgeSettings
     public int WhiteBlue { get; set; } = 100;
     public const int MinWhite = 50;
     public const int MaxWhite = 150;
+    // Colour temperature and tint, -100 … +100
+    public int Temperature { get; set; }
+    public int Tint { get; set; }
+    public const int MaxShift = 100;
+
+    /// <summary>
+    /// Per-light adjustments on top of the bridge-wide values, keyed by the light's entertainment id.
+    /// Replaced as a whole on every change (never mutated), so the sender thread can read it safely.
+    /// </summary>
+    public Dictionary<string, LightAdjust> Lights { get; set; } = new();
+
+    /// <summary>The bridge-wide values (<paramref name="lightId"/> null) or one light's own values.</summary>
+    public LightAdjust GetAdjust(string? lightId) => lightId is null
+        ? new LightAdjust
+        {
+            Saturation = Saturation, SaturationRed = SaturationRed, SaturationGreen = SaturationGreen, SaturationBlue = SaturationBlue,
+            Temperature = Temperature, Tint = Tint, WhiteRed = WhiteRed, WhiteGreen = WhiteGreen, WhiteBlue = WhiteBlue
+        }
+        : Lights.TryGetValue(lightId, out var a) ? a : LightAdjust.Neutral;
+
+    public void SetAdjust(string? lightId, LightAdjust a)
+    {
+        if (lightId is null)
+        {
+            (Saturation, SaturationRed, SaturationGreen, SaturationBlue) = (a.Saturation, a.SaturationRed, a.SaturationGreen, a.SaturationBlue);
+            (Temperature, Tint, WhiteRed, WhiteGreen, WhiteBlue) = (a.Temperature, a.Tint, a.WhiteRed, a.WhiteGreen, a.WhiteBlue);
+            return;
+        }
+        var copy = new Dictionary<string, LightAdjust>(Lights);
+        if (a == LightAdjust.Neutral) copy.Remove(lightId); else copy[lightId] = a;
+        Lights = copy;
+    }
 
     private volatile bool _whitePreview;
     /// <summary>

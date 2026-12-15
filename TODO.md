@@ -11,7 +11,8 @@ Planned changes and known bugs. Move items to `CHANGELOG.md` when they ship.
 - [ ] Global hotkey to start/stop sync.
 - [ ] Find bridges automatically (mDNS / Hue discovery) instead of typing the IP.
 - [ ] Follow a bridge whose IP changes (look it up again by bridge id instead of needing a re-pair).
-- [ ] Per-light white balance / saturation (currently per bridge), for mixed light models on one bridge.
+- [ ] Identify a light from the Adjust list (flash it), to tell which physical light is which.
+- [ ] Per-light brightness and delay, alongside the per-light colour settings.
 - [ ] White-balance preview without syncing (start a short stream just for the preview).
 - [ ] Letterbox / black-bar detection so lights don't go dark for widescreen films
       (ScreenCapture.NET has `BlackBarDetection`).

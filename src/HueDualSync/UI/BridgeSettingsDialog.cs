@@ -3,10 +3,11 @@ using HueDualSync.Core;
 namespace HueDualSync.UI;
 
 /// <summary>
-/// Per-bridge colour settings in collapsible sections. Changes apply live (the sync engine reads the
-/// settings each frame); Cancel (or closing the window) restores the values it was opened with.
-/// It is modeless and not owned by the main window, so the main window can be minimised while it stays
-/// up (e.g. over a playing video).
+/// Per-bridge colour settings. An "Adjust" choice at the top picks all lights (the bridge's values) or one
+/// light (its own values, applied on top); the Saturation and White balance sections then show and edit
+/// that choice. Changes apply live (the sync engine reads the settings each frame); Cancel (or closing the
+/// window) restores the values it was opened with. Modeless and not owned by the main window, so the main
+/// window can be minimised while it stays up (e.g. over a playing video).
 /// </summary>
 public sealed class BridgeSettingsDialog : Form
 {
@@ -22,19 +23,28 @@ public sealed class BridgeSettingsDialog : Form
 
     private readonly BridgeSettings _b;
     private readonly Func<bool> _isStreaming;
-    private readonly int[] _original;
+    private readonly LightAdjust _originalBridge;
+    private readonly Dictionary<string, LightAdjust> _originalLights;
+    private readonly ComboBox _targetBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(3, 8, 3, 3) };
+    private readonly Label _targetHint = new() { AutoSize = true, Margin = new Padding(3, 0, 3, 4) };
+    private string? _target;          // null = all lights (bridge-wide), else a light's entertainment id
+    private string _targetName = "All lights";
+    private readonly List<Action> _refreshers = new();
+    private bool _refreshing;
     private readonly Panel _preview = new() { Margin = new Padding(3, 6, 3, 6) };
     private readonly Panel _whiteSwatch = new() { Margin = new Padding(3, 6, 3, 6), BorderStyle = BorderStyle.FixedSingle };
     private readonly Label _whiteHint = new() { AutoSize = true, Margin = new Padding(3, 4, 3, 0) };
-    private readonly List<Action> _resets = new();
     private readonly System.Windows.Forms.Timer _whiteRelease = new() { Interval = 700 };
+    private readonly Button _reset = Theme.Button("Reset everything");
     private bool _mouseHeld;
+    private bool _relabeling;
 
     public BridgeSettingsDialog(BridgeSettings b, Func<bool> isStreaming)
     {
         _b = b;
         _isStreaming = isStreaming;
-        _original = Snapshot();
+        _originalBridge = b.GetAdjust(null);
+        _originalLights = b.Lights;
 
         Text = $"{b.Name} – settings";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -56,32 +66,46 @@ public sealed class BridgeSettingsDialog : Form
         foreach (var p in new[] { _preview, _whiteSwatch })
             typeof(Panel).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(p, true);
 
+        // --- What to adjust
+        var targetRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 0) };
+        targetRow.Controls.AddRange([new Label { Text = "Adjust", AutoSize = false, Width = Theme.Em(this, 4.5), Height = Theme.Em(this, 1.5),
+                                                 Margin = new Padding(3, 11, 6, 0), Font = new Font(Font, FontStyle.Bold) }, _targetBox]);
+
         // --- Saturation
         var saturation = new CollapsibleSection("Saturation");
-        saturation.Body.Controls.Add(Help("Overall saturation for this bridge's lights. 100% sends colours as captured; lower is more muted, higher is more vivid."));
-        saturation.Body.Controls.Add(SliderRow("Overall", 0, BridgeSettings.MaxSaturation, 50, () => _b.Saturation, v => _b.Saturation = v, sliderWidth));
+        saturation.Body.Controls.Add(Help("100% sends colours as captured; lower is more muted, higher is more vivid."));
+        saturation.Body.Controls.Add(SliderRow("Overall", 0, BridgeSettings.MaxSaturation, 50, 5, () => Cur.Saturation, v => Update(Cur with { Saturation = v }), sliderWidth));
         saturation.Body.Controls.Add(SubHeading("Per colour"));
         saturation.Body.Controls.Add(Help("Fine-tune colours your lights render weakly or too strongly. Each is multiplied on top of Overall; " +
                                           "colours in between blend the two nearest (yellow = red + green, purple = red + blue)."));
-        saturation.Body.Controls.Add(SliderRow("Red", 0, BridgeSettings.MaxColourSaturation, 25, () => _b.SaturationRed, v => _b.SaturationRed = v, sliderWidth, Red));
-        saturation.Body.Controls.Add(SliderRow("Green", 0, BridgeSettings.MaxColourSaturation, 25, () => _b.SaturationGreen, v => _b.SaturationGreen = v, sliderWidth, Green));
-        saturation.Body.Controls.Add(SliderRow("Blue", 0, BridgeSettings.MaxColourSaturation, 25, () => _b.SaturationBlue, v => _b.SaturationBlue = v, sliderWidth, Blue));
+        saturation.Body.Controls.Add(SliderRow("Red", 0, BridgeSettings.MaxColourSaturation, 25, 5, () => Cur.SaturationRed, v => Update(Cur with { SaturationRed = v }), sliderWidth, Red));
+        saturation.Body.Controls.Add(SliderRow("Green", 0, BridgeSettings.MaxColourSaturation, 25, 5, () => Cur.SaturationGreen, v => Update(Cur with { SaturationGreen = v }), sliderWidth, Green));
+        saturation.Body.Controls.Add(SliderRow("Blue", 0, BridgeSettings.MaxColourSaturation, 25, 5, () => Cur.SaturationBlue, v => Update(Cur with { SaturationBlue = v }), sliderWidth, Blue));
         saturation.Body.Controls.Add(Caption("Preview – top: as captured, bottom: as sent"));
         saturation.Body.Controls.Add(_preview);
 
         // --- White balance
         var white = new CollapsibleSection("White balance");
-        white.Body.Controls.Add(Help("How much red, green and blue this bridge's lights get. While you adjust a slider, this bridge's lights " +
-                                     "show white so you can match them to your other lights; they return to the picture when you let go."));
-        white.Body.Controls.Add(SliderRow("Red", BridgeSettings.MinWhite, BridgeSettings.MaxWhite, 10, () => _b.WhiteRed, v => _b.WhiteRed = v, sliderWidth, Red, whitePreview: true));
-        white.Body.Controls.Add(SliderRow("Green", BridgeSettings.MinWhite, BridgeSettings.MaxWhite, 10, () => _b.WhiteGreen, v => _b.WhiteGreen = v, sliderWidth, Green, whitePreview: true));
-        white.Body.Controls.Add(SliderRow("Blue", BridgeSettings.MinWhite, BridgeSettings.MaxWhite, 10, () => _b.WhiteBlue, v => _b.WhiteBlue = v, sliderWidth, Blue, whitePreview: true));
+        white.Body.Controls.Add(Help("While you adjust a slider, this bridge's lights show white (each with its own balance) so you can " +
+                                     "match them; they return to the picture when you let go."));
+        white.Body.Controls.Add(SliderRow("Temperature", -BridgeSettings.MaxShift, BridgeSettings.MaxShift, 25, 2, () => Cur.Temperature,
+                                          v => Update(Cur with { Temperature = v }), sliderWidth, whitePreview: true,
+                                          format: v => v == 0 ? "neutral" : v > 0 ? $"+{v} warmer" : $"{v} cooler"));
+        white.Body.Controls.Add(SliderRow("Tint", -BridgeSettings.MaxShift, BridgeSettings.MaxShift, 25, 2, () => Cur.Tint,
+                                          v => Update(Cur with { Tint = v }), sliderWidth, whitePreview: true,
+                                          format: v => v == 0 ? "neutral" : v > 0 ? $"+{v} magenta" : $"{v} green"));
+        var advanced = new CollapsibleSection("Advanced: red / green / blue gain", small: true);
+        advanced.Body.Controls.Add(Help("For a single weak colour channel. Multiplied on top of temperature and tint."));
+        advanced.Body.Controls.Add(SliderRow("Red", BridgeSettings.MinWhite, BridgeSettings.MaxWhite, 10, 2, () => Cur.WhiteRed, v => Update(Cur with { WhiteRed = v }), sliderWidth - Theme.Em(this, 1), Red, whitePreview: true));
+        advanced.Body.Controls.Add(SliderRow("Green", BridgeSettings.MinWhite, BridgeSettings.MaxWhite, 10, 2, () => Cur.WhiteGreen, v => Update(Cur with { WhiteGreen = v }), sliderWidth - Theme.Em(this, 1), Green, whitePreview: true));
+        advanced.Body.Controls.Add(SliderRow("Blue", BridgeSettings.MinWhite, BridgeSettings.MaxWhite, 10, 2, () => Cur.WhiteBlue, v => Update(Cur with { WhiteBlue = v }), sliderWidth - Theme.Em(this, 1), Blue, whitePreview: true));
+        advanced.SetExpanded(Cur.WhiteRed != 100 || Cur.WhiteGreen != 100 || Cur.WhiteBlue != 100);
+        white.Body.Controls.Add(advanced);
         white.Body.Controls.Add(Caption("White as sent"));
         white.Body.Controls.Add(_whiteSwatch);
         white.Body.Controls.Add(_whiteHint);
 
         // --- Buttons
-        var reset = Theme.Button("Reset all to 100%");
         var ok = Theme.Button("OK");
         var cancel = Theme.Button("Cancel");
         // modeless: buttons close the window themselves (DialogResult alone only closes modal dialogs)
@@ -92,7 +116,7 @@ public sealed class BridgeSettingsDialog : Form
         var onTop = new CheckBox { Text = "Keep on top", AutoSize = true, Checked = true, Margin = new Padding(3, 12, 3, 0) };
         onTop.CheckedChanged += (_, _) => TopMost = onTop.Checked;
         var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 8, 0, 0) };
-        buttons.Controls.AddRange([reset, new Label { Width = Theme.Em(this, 8) }, ok, cancel]);
+        buttons.Controls.AddRange([_reset, new Label { Width = Theme.Em(this, 8) }, ok, cancel]);
 
         var sections = new[] { saturation, white };
         foreach (var section in sections)
@@ -105,17 +129,41 @@ public sealed class BridgeSettingsDialog : Form
         foreach (var section in sections) section.SetExpanded(section.Title == _openSection);
 
         var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
-        stack.Controls.AddRange([saturation, white, onTop, buttons]);
+        stack.Controls.AddRange([targetRow, _targetHint, saturation, white, onTop, buttons]);
         Controls.Add(stack);
 
-        reset.Click += (_, _) => _resets.ForEach(r => r());
+        _reset.Click += (_, _) =>
+        {
+            if (_target is null) { _b.SetAdjust(null, LightAdjust.Neutral); _b.Lights = new(); }
+            else _b.SetAdjust(_target, LightAdjust.Neutral);
+            RefreshSliders();
+            RelabelTargets();
+        };
+        _targetBox.Items.Add(Choice(null, "All lights"));
+        _targetBox.SelectedIndex = 0;
+        Theme.FitCombo(_targetBox, 16);
+        _targetBox.SelectedIndexChanged += (_, _) =>
+        {
+            if (_relabeling || _targetBox.SelectedItem is not LightChoice c) return;
+            _target = c.Id;
+            _targetName = c.Name;
+            RefreshSliders();
+            UpdateTargetText();
+            UpdateWhiteHint(false);
+        };
+        Shown += async (_, _) => await LoadLightsAsync();
         _whiteRelease.Tick += (_, _) => { if (!_mouseHeld) SetWhitePreview(false); };
         FormClosing += (_, _) => SetWhitePreview(false);   // never leave the lights stuck on white
         FormClosed += (_, _) =>
         {
             _whiteRelease.Dispose();
-            if (DialogResult != DialogResult.OK) Restore(_original);
+            if (DialogResult != DialogResult.OK)
+            {
+                _b.SetAdjust(null, _originalBridge);
+                _b.Lights = _originalLights;
+            }
         };
+        UpdateTargetText();
         UpdateWhiteHint(false);
     }
 
@@ -123,29 +171,99 @@ public sealed class BridgeSettingsDialog : Form
     private static Color Green => Color.FromArgb(90, 200, 110);
     private static Color Blue => Color.FromArgb(90, 150, 240);
 
-    private int[] Snapshot() =>
-        [_b.Saturation, _b.SaturationRed, _b.SaturationGreen, _b.SaturationBlue, _b.WhiteRed, _b.WhiteGreen, _b.WhiteBlue];
+    /// <summary>The values of whatever is chosen under Adjust.</summary>
+    private LightAdjust Cur => _b.GetAdjust(_target);
 
-    private void Restore(int[] v) =>
-        (_b.Saturation, _b.SaturationRed, _b.SaturationGreen, _b.SaturationBlue, _b.WhiteRed, _b.WhiteGreen, _b.WhiteBlue) =
-        (v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
+    private void Update(LightAdjust a)
+    {
+        if (a == Cur) return;
+        _b.SetAdjust(_target, a);
+        RelabelTargets();
+    }
+
+    private void UpdateTargetText()
+    {
+        _targetHint.Text = _target is null
+            ? "Every light on this bridge. Choose a light to fine-tune it on top of these values."
+            : $"Only {_targetName}, on top of the All lights values.";
+        _targetHint.ForeColor = Theme.Muted;
+        _reset.Text = _target is null ? "Reset everything" : $"Reset {_targetName}";
+    }
+
+    private void RefreshSliders()
+    {
+        _refreshing = true;
+        try { _refreshers.ForEach(r => r()); }
+        finally { _refreshing = false; }
+        _preview.Invalidate();
+        _whiteSwatch.Invalidate();
+    }
+
+    /// <summary>Re-draw the light names so the "adjusted" marker follows changes.</summary>
+    private void RelabelTargets()
+    {
+        _relabeling = true;
+        try
+        {
+            for (int i = 0; i < _targetBox.Items.Count; i++)
+            {
+                var item = (LightChoice)_targetBox.Items[i]!;
+                var fresh = Choice(item.Id, item.Name);
+                if (fresh.Text == item.Text) continue;
+                bool selected = _targetBox.SelectedIndex == i;
+                _targetBox.Items[i] = fresh;
+                if (selected && _targetBox.SelectedIndex != i) _targetBox.SelectedIndex = i;
+            }
+        }
+        finally { _relabeling = false; }
+    }
+
+    /// <summary>Fill the Adjust list with this bridge's lights in its current entertainment area.</summary>
+    private async Task LoadLightsAsync()
+    {
+        try
+        {
+            using var client = HueBridgeClient.For(_b);
+            var area = (await client.GetEntertainmentAreasAsync()).FirstOrDefault(a => a.Id == _b.EntertainmentAreaId);
+            if (area is null || IsDisposed) return;
+            var lights = await client.GetLightsAsync(area);
+            if (IsDisposed) return;
+            foreach (var l in lights) _targetBox.Items.Add(Choice(l.Id, l.Name));
+            Theme.FitCombo(_targetBox, 16);
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"[{_b.Name}] could not load lights for per-light settings: {ex.Message}");
+        }
+    }
+
+    /// <summary>An entry of the Adjust list; <see cref="Text"/> marks lights that have their own values.</summary>
+    private sealed record LightChoice(string? Id, string Name, string Text)
+    {
+        public override string ToString() => Text;
+    }
+
+    private LightChoice Choice(string? id, string name) =>
+        new(id, name, id is not null && _b.Lights.ContainsKey(id) ? $"{name}  (adjusted)" : name);
 
     /// <summary>Label + slider + value; writes to the bridge settings live (the sender picks it up next frame).</summary>
-    private FlowLayoutPanel SliderRow(string caption, int min, int max, int tick, Func<int> get, Action<int> set, int width,
-                                      Color? accent = null, bool whitePreview = false)
+    private FlowLayoutPanel SliderRow(string caption, int min, int max, int tick, int small, Func<int> get, Action<int> set, int width,
+                                      Color? accent = null, bool whitePreview = false, Func<int, string>? format = null)
     {
-        var label = new Label { Text = caption, AutoSize = false, Width = Theme.Em(this, 4.5), Height = Theme.Em(this, 1.5), Margin = new Padding(3, 12, 6, 0) };
+        format ??= v => $"{v}%";
+        var label = new Label { Text = caption, AutoSize = false, Width = Theme.Em(this, 6.5), Height = Theme.Em(this, 1.5), Margin = new Padding(3, 12, 6, 0) };
         if (accent is { } a) label.ForeColor = a;
         var slider = new TrackBar
         {
-            Minimum = min, Maximum = max, TickFrequency = tick, SmallChange = 5, LargeChange = tick, AutoSize = false,
+            Minimum = min, Maximum = max, TickFrequency = tick, SmallChange = small, LargeChange = tick, AutoSize = false,
             Width = width, Height = Theme.Em(this, 2.2), Value = Math.Clamp(get(), min, max)
         };
-        var value = new Label { AutoSize = true, Margin = new Padding(6, 12, 3, 0), Text = $"{slider.Value}%" };
+        var value = new Label { AutoSize = true, Margin = new Padding(6, 12, 3, 0), Text = format(slider.Value) };
         slider.ValueChanged += (_, _) =>
         {
+            value.Text = format(slider.Value);
+            if (_refreshing) return;   // showing another light's values, not a user change
             set(slider.Value);
-            value.Text = $"{slider.Value}%";
             _preview.Invalidate();
             _whiteSwatch.Invalidate();
             if (whitePreview && !_mouseHeld && slider.Focused)
@@ -162,7 +280,7 @@ public sealed class BridgeSettingsDialog : Form
             slider.MouseUp += (_, _) => { _mouseHeld = false; SetWhitePreview(false); };
             slider.MouseCaptureChanged += (_, _) => { if (_mouseHeld && !slider.Capture) { _mouseHeld = false; SetWhitePreview(false); } };
         }
-        _resets.Add(() => slider.Value = Math.Clamp(100, min, max));
+        _refreshers.Add(() => slider.Value = Math.Clamp(get(), min, max));
         var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 0, 0) };
         row.Controls.AddRange([label, slider, value]);
         return row;
@@ -180,7 +298,8 @@ public sealed class BridgeSettingsDialog : Form
         bool streaming = _isStreaming();
         (_whiteHint.Text, _whiteHint.ForeColor) = (adjusting, streaming) switch
         {
-            (true, true) => ("● Lights showing white – let go to return to sync", Theme.Ok),
+            (true, true) => (_target is null ? "● Lights showing white – let go to return to sync"
+                                             : $"● Lights showing white – compare {_targetName} with the others", Theme.Ok),
             (true, false) => ("Start sync to see white on this bridge's lights", Theme.Warn),
             (false, true) => ("Hold a slider to show white on this bridge's lights", Theme.Muted),
             _ => ("Start sync to see white on this bridge's lights while adjusting", Theme.Muted),
@@ -200,8 +319,8 @@ public sealed class BridgeSettingsDialog : Form
     {
         var g = e.Graphics;
         int n = Samples.Length, w = _preview.Width / n, h = _preview.Height / 2;
-        var sat = SaturationTuning.From(_b);
-        var wb = WhiteBalance.From(_b);
+        var sat = SaturationTuning.From(_b, _target);
+        var wb = WhiteBalance.From(_b, _target);
         Span<float> rgb = stackalloc float[3], outRgb = stackalloc float[3];
         for (int i = 0; i < n; i++)
         {
@@ -217,7 +336,7 @@ public sealed class BridgeSettingsDialog : Form
     private void PaintWhite(object? sender, PaintEventArgs e)
     {
         Span<float> rgb = stackalloc float[3];
-        ScreenMapping.ComposeOutput(stackalloc float[3], rgb, default, WhiteBalance.From(_b), 1f, showWhite: true);
+        ScreenMapping.ComposeOutput(stackalloc float[3], rgb, default, WhiteBalance.From(_b, _target), 1f, showWhite: true);
         using var brush = new SolidBrush(ToColor(rgb));
         e.Graphics.FillRectangle(brush, _whiteSwatch.ClientRectangle);
     }
@@ -235,7 +354,7 @@ public sealed class CollapsibleSection : FlowLayoutPanel
     /// <summary>Raised when the user opens or closes the section.</summary>
     public event Action<CollapsibleSection, bool>? Toggled;
 
-    public CollapsibleSection(string title)
+    public CollapsibleSection(string title, bool small = false)
     {
         Title = title;
         FlowDirection = FlowDirection.TopDown;
@@ -245,7 +364,7 @@ public sealed class CollapsibleSection : FlowLayoutPanel
         _header = new Button
         {
             AutoSize = true, FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft,
-            Font = new Font(SystemFonts.MessageBoxFont!.FontFamily, 10.5f, FontStyle.Bold),
+            Font = new Font(SystemFonts.MessageBoxFont!.FontFamily, small ? 9f : 10.5f, FontStyle.Bold),
             Padding = new Padding(2, 4, 12, 4), Margin = new Padding(0, 4, 0, 2), Cursor = Cursors.Hand
         };
         _header.FlatAppearance.BorderSize = 0;

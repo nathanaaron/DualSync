@@ -3,6 +3,25 @@
 All notable changes to HueDualSync. Versions are numeric (v0.1, v0.2, …); v1.0 will be the first
 stable, complete build. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.8] – 2026-12-15
+
+### Added
+- **Per-light settings**: an *Adjust* choice at the top of the settings window picks **All lights** or one
+  light (named after its device, from the bridge). Saturation and white balance work the same way for both:
+  a light's own values stack on the All lights values (saturation and gains multiply, temperature and tint
+  add). Lights with their own values are marked *(adjusted)*; **Reset** acts on the current choice
+  (*Reset everything* for All lights clears the per-light values too).
+- **Colour temperature** (cooler ↔ warmer, black-body 12000 K … 2700 K around 6500 K, even steps in mired)
+  and **tint** (green ↔ magenta) as the main white-balance controls. Whites never get brighter, only shift.
+- The hold-to-white preview shows every light with its own balance, so one light can be matched to the others.
+- 8 unit tests for per-light stacking, temperature, tint and saving – 26 in total.
+
+### Changed
+- Red / green / blue white-balance gains moved under a collapsed **Advanced** part (opens by itself
+  when they are not at 100 %). Existing values carry over as the All lights values.
+- CLI: `saturation` and `whitebalance` are replaced by one command,
+  `--cli adjust <bridge> [--light <name>] [key=value …]`.
+
 ## [0.7] – 2026-12-15
 
 ### Added
@@ -108,6 +127,7 @@ each selectable on its own. Tested against diyHue.
 - `--cli` mode: `pair`, `list`, `area`, `enable`, `sweep` (test colours), `sync` (headless).
 - Verified on diyHue: 50 fps, 0 dropped frames, lights restored when the stream stops.
 
+[0.8]: https://github.com/nathanaaron/DualSync/compare/v0.7...v0.8
 [0.7]: https://github.com/nathanaaron/DualSync/compare/v0.6...v0.7
 [0.6]: https://github.com/nathanaaron/DualSync/compare/v0.5...v0.6
 [0.5]: https://github.com/nathanaaron/DualSync/compare/v0.4...v0.5

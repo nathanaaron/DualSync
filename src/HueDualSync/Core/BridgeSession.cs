@@ -18,6 +18,7 @@ public sealed class BridgeSession
     private readonly Queue<(long Ticks, float[] Rgb)> _history = new();
     private float[] _latest = [];
     private int[] _channelIds = [];
+    private string[] _channelLights = [];
     private RectangleF[] _regions = [];
     private EntertainmentArea? _area;
     private EntertainmentStream? _stream;
@@ -71,6 +72,7 @@ public sealed class BridgeSession
 
         _channelIds = area.Channels.Select(c => c.ChannelId).Take(EntertainmentStream.MaxChannels).ToArray();
         _regions = area.Channels.Take(_channelIds.Length).Select(c => ScreenMapping.RegionFor(c.Position)).ToArray();
+        _channelLights = area.Channels.Take(_channelIds.Length).Select(c => c.LightId).ToArray();
         lock (_gate) { _history.Clear(); _latest = new float[_channelIds.Length * 3]; }
 
         await client.StartStreamingAsync(area.Id);
@@ -137,14 +139,18 @@ public sealed class BridgeSession
             {
                 float alpha = ScreenMapping.SmoothingAlpha(_intensity());
                 float bri = Math.Clamp(_cfg.Brightness, 0, 100) / 100f;
-                var sat = SaturationTuning.From(_cfg);
-                var wb = WhiteBalance.From(_cfg);
+                var lights = _channelLights;
                 bool white = _cfg.WhitePreview;
                 // keep following the picture during a white preview, so letting go returns straight to it
                 for (int i = 0; i < smoothed.Length; i++)
                     smoothed[i] += (target[i] - smoothed[i]) * alpha;
                 for (int ch = 0; ch < smoothed.Length; ch += 3)
+                {
+                    string? light = ch / 3 < lights.Length && lights[ch / 3] != "" ? lights[ch / 3] : null;
+                    var sat = SaturationTuning.From(_cfg, light);
+                    var wb = WhiteBalance.From(_cfg, light);
                     ScreenMapping.ComposeOutput(smoothed.AsSpan(ch, 3), output.AsSpan(ch, 3), sat, wb, bri, white);
+                }
                 try
                 {
                     _stream?.Send(_channelIds, output);
@@ -241,23 +247,86 @@ public sealed class BridgeSession
     };
 }
 
-/// <summary>Saturation factors (1 = unchanged) read from a bridge's settings.</summary>
+/// <summary>Saturation factors (1 = unchanged): the bridge's values times the light's own.</summary>
 public readonly record struct SaturationTuning(float Overall, float Red, float Green, float Blue)
 {
-    public static SaturationTuning From(BridgeSettings b) => new(
-        Math.Clamp(b.Saturation, 0, BridgeSettings.MaxSaturation) / 100f,
-        Math.Clamp(b.SaturationRed, 0, BridgeSettings.MaxColourSaturation) / 100f,
-        Math.Clamp(b.SaturationGreen, 0, BridgeSettings.MaxColourSaturation) / 100f,
-        Math.Clamp(b.SaturationBlue, 0, BridgeSettings.MaxColourSaturation) / 100f);
+    public static SaturationTuning From(LightAdjust a) => new(
+        Math.Clamp(a.Saturation, 0, BridgeSettings.MaxSaturation) / 100f,
+        Math.Clamp(a.SaturationRed, 0, BridgeSettings.MaxColourSaturation) / 100f,
+        Math.Clamp(a.SaturationGreen, 0, BridgeSettings.MaxColourSaturation) / 100f,
+        Math.Clamp(a.SaturationBlue, 0, BridgeSettings.MaxColourSaturation) / 100f);
+
+    public static SaturationTuning From(BridgeSettings b, string? lightId = null)
+    {
+        var bridge = From(b.GetAdjust(null));
+        if (lightId is null || !b.Lights.TryGetValue(lightId, out var own)) return bridge;
+        var l = From(own);
+        return new(bridge.Overall * l.Overall, bridge.Red * l.Red, bridge.Green * l.Green, bridge.Blue * l.Blue);
+    }
 }
 
-/// <summary>White-balance gains per output channel (1 = unchanged).</summary>
+/// <summary>
+/// White-balance gains per output channel (1 = unchanged), from colour temperature, tint and the
+/// red/green/blue gains. A light's own temperature and tint add to the bridge's; gains multiply.
+/// </summary>
 public readonly record struct WhiteBalance(float Red, float Green, float Blue)
 {
-    public static WhiteBalance From(BridgeSettings b) => new(
-        Math.Clamp(b.WhiteRed, BridgeSettings.MinWhite, BridgeSettings.MaxWhite) / 100f,
-        Math.Clamp(b.WhiteGreen, BridgeSettings.MinWhite, BridgeSettings.MaxWhite) / 100f,
-        Math.Clamp(b.WhiteBlue, BridgeSettings.MinWhite, BridgeSettings.MaxWhite) / 100f);
+    public static WhiteBalance From(BridgeSettings b, string? lightId = null)
+    {
+        var bridge = b.GetAdjust(null);
+        var own = lightId is not null && b.Lights.TryGetValue(lightId, out var l) ? l : LightAdjust.Neutral;
+        var (tr, tg, tb) = ColourTemperature.Gains(bridge.Temperature + own.Temperature, bridge.Tint + own.Tint);
+        return new(tr * Gain(bridge.WhiteRed) * Gain(own.WhiteRed),
+                   tg * Gain(bridge.WhiteGreen) * Gain(own.WhiteGreen),
+                   tb * Gain(bridge.WhiteBlue) * Gain(own.WhiteBlue));
+    }
+
+    private static float Gain(int percent) => Math.Clamp(percent, BridgeSettings.MinWhite, BridgeSettings.MaxWhite) / 100f;
+}
+
+/// <summary>Turns a temperature / tint shift into red, green, blue gains (the largest is 1, so whites never get brighter).</summary>
+public static class ColourTemperature
+{
+    private const double NeutralKelvin = 6500, WarmestKelvin = 2700, CoolestKelvin = 12000;
+
+    /// <summary>Slider position (-100 cooler … +100 warmer) → colour temperature, linear in mired (perceptually even).</summary>
+    public static double Kelvin(int shift)
+    {
+        double s = Math.Clamp(shift, -BridgeSettings.MaxShift, BridgeSettings.MaxShift) / 100.0;
+        double m0 = 1e6 / NeutralKelvin;
+        double end = 1e6 / (s >= 0 ? WarmestKelvin : CoolestKelvin);
+        return 1e6 / (m0 + Math.Abs(s) * (end - m0));
+    }
+
+    public static (float R, float G, float B) Gains(int temperature, int tint)
+    {
+        var (r, g, b) = Rgb(Kelvin(temperature));
+        var (r0, g0, b0) = Rgb(NeutralKelvin);
+        // ratios are linear light; the bridge takes gamma-encoded RGB, so encode them the same way
+        double gr = Math.Pow(r / r0, 1 / 2.2), gg = Math.Pow(g / g0, 1 / 2.2), gb = Math.Pow(b / b0, 1 / 2.2);
+        // tint: + takes green away (magenta), - takes red and blue away (green); up to 40 %
+        double t = Math.Clamp(tint, -BridgeSettings.MaxShift, BridgeSettings.MaxShift) / 100.0 * 0.4;
+        if (t > 0) gg *= 1 - t; else { gr *= 1 + t; gb *= 1 + t; }
+        double max = Math.Max(gr, Math.Max(gg, gb));
+        return ((float)(gr / max), (float)(gg / max), (float)(gb / max));
+    }
+
+    /// <summary>Linear sRGB of a black body (Planckian locus, Kim et al. cubic approximation), luminance 1.</summary>
+    private static (double R, double G, double B) Rgb(double k)
+    {
+        k = Math.Clamp(k, 1667, 25000);
+        double x = k <= 4000
+            ? -0.2661239e9 / (k * k * k) - 0.2343589e6 / (k * k) + 0.8776956e3 / k + 0.179910
+            : -3.0258469e9 / (k * k * k) + 2.1070379e6 / (k * k) + 0.2226347e3 / k + 0.240390;
+        double y = k <= 2222 ? -1.1063814 * x * x * x - 1.34811020 * x * x + 2.18555832 * x - 0.20219683
+                 : k <= 4000 ? -0.9549476 * x * x * x - 1.37418593 * x * x + 2.09137015 * x - 0.16748867
+                 : 3.0817580 * x * x * x - 5.87338670 * x * x + 3.75112997 * x - 0.37001483;
+        double X = x / y, Y = 1, Z = (1 - x - y) / y;
+        double R = 3.2406 * X - 1.5372 * Y - 0.4986 * Z;
+        double G = -0.9689 * X + 1.8758 * Y + 0.0415 * Z;
+        double B = 0.0557 * X - 0.2040 * Y + 1.0570 * Z;
+        return (Math.Max(R, 1e-4), Math.Max(G, 1e-4), Math.Max(B, 1e-4));
+    }
 }
 
 public static class ScreenMapping

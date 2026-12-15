@@ -131,3 +131,99 @@ public class WhiteBalanceTests
         Assert.DoesNotContain("WhitePreview", json);
     }
 }
+
+public class PerLightAdjustTests
+{
+    [Fact]
+    public void Light_values_stack_on_the_bridge_values()
+    {
+        var b = new BridgeSettings { Saturation = 200, SaturationRed = 50, WhiteRed = 80, WhiteBlue = 120 };
+        b.SetAdjust("lamp", LightAdjust.Neutral with { Saturation = 50, SaturationRed = 200, WhiteRed = 50, WhiteBlue = 150 });
+        var sat = SaturationTuning.From(b, "lamp");
+        Assert.Equal(1.0f, sat.Overall, 4);   // 200 % × 50 %
+        Assert.Equal(1.0f, sat.Red, 4);
+        var wb = WhiteBalance.From(b, "lamp");
+        Assert.Equal(0.4f / 1.8f, wb.Red / wb.Blue, 3);   // 0.8×0.5 vs 1.2×1.5
+        Assert.Equal(SaturationTuning.From(b), SaturationTuning.From(b, "other"));   // lights without their own use the bridge's
+        Assert.Equal(WhiteBalance.From(b), WhiteBalance.From(b, "other"));
+    }
+
+    [Fact]
+    public void Temperature_and_tint_add_between_bridge_and_light()
+    {
+        var b = new BridgeSettings { Temperature = 30, Tint = -10 };
+        b.SetAdjust("lamp", LightAdjust.Neutral with { Temperature = 20, Tint = 10 });
+        var both = WhiteBalance.From(b, "lamp");
+        var direct = new BridgeSettings { Temperature = 50 };
+        Assert.Equal(WhiteBalance.From(direct), both);
+    }
+
+    [Fact]
+    public void Neutral_temperature_and_tint_change_nothing()
+    {
+        var (r, g, bl) = ColourTemperature.Gains(0, 0);
+        Assert.Equal(1f, r, 4); Assert.Equal(1f, g, 4); Assert.Equal(1f, bl, 4);
+        Assert.Equal(new WhiteBalance(1, 1, 1), WhiteBalance.From(new BridgeSettings()));
+    }
+
+    [Fact]
+    public void Warmer_lowers_blue_cooler_lowers_red_and_never_brightens()
+    {
+        var warm = ColourTemperature.Gains(100, 0);
+        Assert.Equal(1f, warm.R, 4);
+        Assert.True(warm.G < 1 && warm.B < warm.G, $"{warm}");
+        var cool = ColourTemperature.Gains(-100, 0);
+        Assert.Equal(1f, cool.B, 4);
+        Assert.True(cool.R < cool.G && cool.G < 1, $"{cool}");
+        Assert.InRange(ColourTemperature.Kelvin(100), 2699, 2701);
+        Assert.InRange(ColourTemperature.Kelvin(-100), 11990, 12010);
+        Assert.InRange(ColourTemperature.Kelvin(0), 6499, 6501);
+        Assert.True(ColourTemperature.Kelvin(50) is > 2700 and < 6500);
+    }
+
+    [Fact]
+    public void Tint_moves_between_green_and_magenta()
+    {
+        var magenta = ColourTemperature.Gains(0, 100);
+        Assert.True(magenta.G < 1 && magenta.R == 1 && magenta.B == 1);
+        var green = ColourTemperature.Gains(0, -100);
+        Assert.True(green.G == 1 && green.R < 1 && green.B < 1);
+    }
+
+    [Fact]
+    public void Setting_neutral_removes_the_light_and_replaces_the_dictionary()
+    {
+        var b = new BridgeSettings();
+        b.SetAdjust("lamp", LightAdjust.Neutral with { Tint = 5 });
+        var before = b.Lights;
+        b.SetAdjust("lamp", LightAdjust.Neutral);
+        Assert.Empty(b.Lights);
+        Assert.NotSame(before, b.Lights);   // never mutated in place (read by the sender thread)
+        Assert.Single(before);
+    }
+
+    [Fact]
+    public void Bridge_values_map_to_the_existing_fields()
+    {
+        var b = new BridgeSettings();
+        b.SetAdjust(null, LightAdjust.Neutral with { Saturation = 200, Temperature = 15, WhiteGreen = 90 });
+        Assert.Equal((200, 15, 90), (b.Saturation, b.Temperature, b.WhiteGreen));
+        Assert.Equal(200, b.GetAdjust(null).Saturation);
+        Assert.Empty(b.Lights);
+    }
+
+    [Fact]
+    public void Per_light_values_survive_saving_and_old_files_load()
+    {
+        var b = new BridgeSettings();
+        b.SetAdjust("efb556b6", LightAdjust.Neutral with { Saturation = 120, Temperature = -20, WhiteBlue = 110 });
+        var json = System.Text.Json.JsonSerializer.Serialize(b);
+        var back = System.Text.Json.JsonSerializer.Deserialize<BridgeSettings>(json)!;
+        Assert.Equal(b.GetAdjust("efb556b6"), back.GetAdjust("efb556b6"));
+        Assert.Equal(LightAdjust.Neutral, back.GetAdjust("missing"));
+
+        var old = System.Text.Json.JsonSerializer.Deserialize<BridgeSettings>("""{"Name":"x","Saturation":200,"WhiteRed":90}""")!;
+        Assert.Empty(old.Lights);
+        Assert.Equal((200, 0, 0), (old.Saturation, old.Temperature, old.Tint));
+    }
+}

@@ -50,8 +50,7 @@ internal static class Cli
                 "list" => List().GetAwaiter().GetResult(),
                 "area" when a.Length >= 3 => SetArea(a[1], a[2]),
                 "enable" when a.Length >= 3 => SetEnabled(a[1], a[2] == "on"),
-                "saturation" when a.Length >= 3 => SetSaturation(a[1], a.Skip(2).Select(int.Parse).ToArray()),
-                "whitebalance" when a.Length >= 5 => SetWhiteBalance(a[1], int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4])),
+                "adjust" when a.Length >= 2 => Adjust(a[1], a.Skip(2).ToArray()).GetAwaiter().GetResult(),
                 "sweep" => Sweep(a.Length > 1 ? int.Parse(a[1]) : 10).GetAwaiter().GetResult(),
                 "sync" => Sync(a.Length > 1 ? int.Parse(a[1]) : 15).GetAwaiter().GetResult(),
                 _ => Usage()
@@ -72,8 +71,11 @@ internal static class Cli
               list                   show paired bridges and their entertainment areas
               area <bridge> <areaId> choose the entertainment area (bridge = name, ip or id)
               enable <bridge> on|off select / deselect a bridge
-              saturation <bridge> <overall 0-300> [red green blue 0-200]  saturation in percent (100 = as captured)
-              whitebalance <bridge> <red> <green> <blue>  white balance gains in percent, 50-150
+              adjust <bridge> [--light <name>] [key=value ...]
+                                     colour settings for all lights, or one light on top of those;
+                                     no key=value shows the current values. Keys: saturation (0-300),
+                                     red green blue (per-colour saturation 0-200), temperature tint
+                                     (-100..100, + = warmer / magenta), gain-red gain-green gain-blue (50-150)
               sweep [seconds]        stream a test colour sweep to the enabled bridges
               sync [seconds]         run screen sync headless for a while
             """);
@@ -132,31 +134,49 @@ internal static class Cli
         return 0;
     }
 
-    private static int SetSaturation(string key, int[] percent)
-    {
-        var s = AppSettings.Load();
-        var b = Find(s, key);
-        b.Saturation = Math.Clamp(percent[0], 0, BridgeSettings.MaxSaturation);
-        if (percent.Length >= 4)
-        {
-            b.SaturationRed = Math.Clamp(percent[1], 0, BridgeSettings.MaxColourSaturation);
-            b.SaturationGreen = Math.Clamp(percent[2], 0, BridgeSettings.MaxColourSaturation);
-            b.SaturationBlue = Math.Clamp(percent[3], 0, BridgeSettings.MaxColourSaturation);
-        }
-        s.Save();
-        Console.WriteLine($"{b.Name}: overall {b.Saturation}%, red {b.SaturationRed}%, green {b.SaturationGreen}%, blue {b.SaturationBlue}%");
-        return 0;
-    }
-
-    private static int SetWhiteBalance(string key, int r, int g, int b)
+    private static async Task<int> Adjust(string key, string[] args)
     {
         var s = AppSettings.Load();
         var x = Find(s, key);
-        x.WhiteRed = Math.Clamp(r, BridgeSettings.MinWhite, BridgeSettings.MaxWhite);
-        x.WhiteGreen = Math.Clamp(g, BridgeSettings.MinWhite, BridgeSettings.MaxWhite);
-        x.WhiteBlue = Math.Clamp(b, BridgeSettings.MinWhite, BridgeSettings.MaxWhite);
-        s.Save();
-        Console.WriteLine($"{x.Name}: white balance red {x.WhiteRed}%, green {x.WhiteGreen}%, blue {x.WhiteBlue}%");
+        string? lightId = null, label = x.Name;
+        int li = Array.IndexOf(args, "--light");
+        if (li >= 0)
+        {
+            if (li + 1 >= args.Length) throw new ArgumentException("--light needs a light name");
+            string want = args[li + 1];
+            using var client = HueBridgeClient.For(x);
+            var area = (await client.GetEntertainmentAreasAsync()).First(a => a.Id == x.EntertainmentAreaId);
+            var lights = await client.GetLightsAsync(area);
+            var l = lights.FirstOrDefault(l => l.Id == want || l.Name.Equals(want, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new ArgumentException($"No light '{want}' in '{area.Name}'. Lights: {string.Join(", ", lights.Select(l => l.Name))}");
+            (lightId, label) = (l.Id, $"{x.Name} / {l.Name}");
+            args = args.Where((_, i) => i != li && i != li + 1).ToArray();
+        }
+        var v = x.GetAdjust(lightId);
+        foreach (var kv in args)
+        {
+            var parts = kv.Split('=', 2);
+            if (parts.Length != 2 || !int.TryParse(parts[1], out int n)) throw new ArgumentException($"Expected key=value, got '{kv}'");
+            int Sat(int max) => Math.Clamp(n, 0, max);
+            int Shift() => Math.Clamp(n, -BridgeSettings.MaxShift, BridgeSettings.MaxShift);
+            int Gain() => Math.Clamp(n, BridgeSettings.MinWhite, BridgeSettings.MaxWhite);
+            v = parts[0].ToLowerInvariant() switch
+            {
+                "saturation" => v with { Saturation = Sat(BridgeSettings.MaxSaturation) },
+                "red" => v with { SaturationRed = Sat(BridgeSettings.MaxColourSaturation) },
+                "green" => v with { SaturationGreen = Sat(BridgeSettings.MaxColourSaturation) },
+                "blue" => v with { SaturationBlue = Sat(BridgeSettings.MaxColourSaturation) },
+                "temperature" => v with { Temperature = Shift() },
+                "tint" => v with { Tint = Shift() },
+                "gain-red" => v with { WhiteRed = Gain() },
+                "gain-green" => v with { WhiteGreen = Gain() },
+                "gain-blue" => v with { WhiteBlue = Gain() },
+                var k => throw new ArgumentException($"Unknown setting '{k}'")
+            };
+        }
+        if (args.Length > 0) { x.SetAdjust(lightId, v); s.Save(); }
+        Console.WriteLine($"{label}: saturation {v.Saturation}% (red {v.SaturationRed}%, green {v.SaturationGreen}%, blue {v.SaturationBlue}%), " +
+                          $"temperature {v.Temperature:+0;-0;0}, tint {v.Tint:+0;-0;0}, gains {v.WhiteRed}/{v.WhiteGreen}/{v.WhiteBlue}%");
         return 0;
     }
 

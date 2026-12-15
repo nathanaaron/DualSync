@@ -8,7 +8,12 @@ using System.Text.Json.Nodes;
 namespace HueDualSync.Core;
 
 public sealed record ChannelPosition(double X, double Y, double Z);
-public sealed record EntertainmentChannel(int ChannelId, ChannelPosition Position, int MemberCount);
+/// <param name="LightId">The light's entertainment service id (shared by all channels of one gradient light).</param>
+public sealed record EntertainmentChannel(int ChannelId, ChannelPosition Position, int MemberCount, string LightId = "");
+public sealed record EntertainmentLight(string Id, string Name)
+{
+    public override string ToString() => Name;
+}
 public sealed record EntertainmentArea(string Id, string Name, string Status, IReadOnlyList<EntertainmentChannel> Channels)
 {
     public override string ToString() => $"{Name} ({Channels.Count} ch)";
@@ -103,7 +108,8 @@ public sealed class HueBridgeClient : IDisposable
                 channels.Add(new EntertainmentChannel(
                     (int?)ch["channel_id"] ?? 0,
                     new ChannelPosition(Num(p?["x"]), Num(p?["y"]), Num(p?["z"])),
-                    ch["members"]?.AsArray().Count ?? 0));
+                    ch["members"]?.AsArray().Count ?? 0,
+                    (string?)ch["members"]?.AsArray().FirstOrDefault()?["service"]?["rid"] ?? ""));
             }
             list.Add(new EntertainmentArea(
                 (string?)a["id"] ?? "",
@@ -112,6 +118,27 @@ public sealed class HueBridgeClient : IDisposable
                 channels));
         }
         return list;
+    }
+
+    /// <summary>The lights of an area, in channel order, named after their devices.</summary>
+    public async Task<IReadOnlyList<EntertainmentLight>> GetLightsAsync(EntertainmentArea area, CancellationToken ct = default)
+    {
+        var services = await GetV2Async("clip/v2/resource/entertainment", ct);
+        var devices = await GetV2Async("clip/v2/resource/device", ct);
+        var deviceNames = new Dictionary<string, string>();
+        foreach (var d in devices["data"]?.AsArray() ?? new JsonArray())
+            if ((string?)d?["id"] is { } id) deviceNames[id] = (string?)d!["metadata"]?["name"] ?? id;
+        var owner = new Dictionary<string, string>();
+        foreach (var e in services["data"]?.AsArray() ?? new JsonArray())
+            if ((string?)e?["id"] is { } id && (string?)e!["owner"]?["rid"] is { } dev) owner[id] = dev;
+
+        var result = new List<EntertainmentLight>();
+        foreach (var lightId in area.Channels.Select(c => c.LightId).Where(id => id != "").Distinct())
+        {
+            var name = owner.TryGetValue(lightId, out var dev) && deviceNames.TryGetValue(dev, out var n) ? n : $"Light {result.Count + 1}";
+            result.Add(new EntertainmentLight(lightId, name));
+        }
+        return result;
     }
 
     public Task StartStreamingAsync(string areaId, CancellationToken ct = default) => PutActionAsync(areaId, "start", ct);
