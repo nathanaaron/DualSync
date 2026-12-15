@@ -3,6 +3,16 @@
 All notable changes to HueDualSync. Versions are numeric (v0.1, v0.2, …); v1.0 will be the first
 stable, complete build. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.12] – 2026-12-15
+
+### Changed
+- The **brightness sliders** (master and per bridge) now also work when not syncing: while the lights
+  are on, moving a slider sets the lights' brightness (master × bridge, 0 % = dimmest, not off).
+  Changes are coalesced so dragging doesn't flood the bridges (the Hue bridge allows about one group
+  command per second). The **Lights** switch and the display option turn the lights on at that
+  brightness, so the sliders work like a dimmer either way.
+- 1 unit test (slider → Hue brightness) – 33 in total.
+
 ## [0.11] – 2026-12-15
 
 ### Added
@@ -166,6 +176,7 @@ each selectable on its own. Tested against diyHue.
 - `--cli` mode: `pair`, `list`, `area`, `enable`, `sweep` (test colours), `sync` (headless).
 - Verified on diyHue: 50 fps, 0 dropped frames, lights restored when the stream stops.
 
+[0.12]: https://github.com/nathanaaron/DualSync/compare/v0.11...v0.12
 [0.11]: https://github.com/nathanaaron/DualSync/compare/v0.10...v0.11
 [0.10]: https://github.com/nathanaaron/DualSync/compare/v0.9...v0.10
 [0.9]: https://github.com/nathanaaron/DualSync/compare/v0.8...v0.9

@@ -26,6 +26,9 @@ public sealed class MainForm : Form
     private readonly ToolStripMenuItem _trayLights = new("Turn lights off");
     private readonly System.Windows.Forms.Timer _lightsPoll = new() { Interval = 20_000 };
     private bool _lightsBusy;
+    // brightness changes while not syncing go to the lights directly, coalesced (the Hue bridge allows ~1 group command/s)
+    private readonly System.Windows.Forms.Timer _briSend = new() { Interval = 400 };
+    private bool _briPending, _briSending;
     private readonly DisplayStateTracker _displayState = new();
     private IntPtr _displayNotify;
 
@@ -76,7 +79,9 @@ public sealed class MainForm : Form
             _settings.MasterBrightness = _master.Value;   // read live by the senders
             _masterValue.Text = $"{_master.Value}%";
             _saveSoon.Stop(); _saveSoon.Start();
+            QueueIdleBrightness();
         };
+        _briSend.Tick += async (_, _) => await SendIdleBrightnessAsync();
         _saveSoon.Tick += (_, _) => { _saveSoon.Stop(); Save(); };
         _lights.Toggled += async on => await SetLightsAsync(on);
         _lightsPoll.Tick += async (_, _) => await RefreshLightsAsync();
@@ -176,6 +181,7 @@ public sealed class MainForm : Form
         var p = new BridgePanel(b) { Margin = new Padding(3, 3, 3, 6) };
         p.IsStreaming = () => _engine.SessionFor(b.Id)?.State == SessionState.Streaming;
         p.SettingsChanged += _ => Save();
+        p.BrightnessChanged += _ => QueueIdleBrightness();
         p.BridgeEnabledChanged += async x =>
         {
             Save();
@@ -345,7 +351,7 @@ public sealed class MainForm : Form
         try
         {
             if (!on && _engine.IsRunning) await _engine.StopAsync();
-            if (!await LightPower.SetAsync(_settings.Bridges, on))
+            if (!await LightPower.SetAsync(_settings.Bridges, on, _settings.MasterBrightness))
                 _lights.Checked = await LightPower.AnyOnAsync(_settings.Bridges) ?? !on;
         }
         finally
@@ -354,6 +360,28 @@ public sealed class MainForm : Form
             _lights.Enabled = _trayLights.Enabled = true;
             _trayLights.Text = _lights.Checked ? "Turn lights off" : "Turn lights on";
             RefreshStatus();
+        }
+    }
+
+    /// <summary>A brightness slider moved: while not syncing, dim the lights themselves (if they are on).</summary>
+    private void QueueIdleBrightness()
+    {
+        if (_engine.IsRunning || !_lights.Checked) return;   // syncing: the sender applies it to the stream
+        _briPending = true;
+        if (!_briSend.Enabled) _briSend.Start();
+    }
+
+    private async Task SendIdleBrightnessAsync()
+    {
+        if (_briSending) return;
+        if (!_briPending || _engine.IsRunning || _lightsBusy) { _briPending = false; _briSend.Stop(); return; }
+        _briPending = false;
+        _briSending = true;
+        try { await LightPower.SetBrightnessAsync(_settings.Bridges, _settings.MasterBrightness); }
+        finally
+        {
+            _briSending = false;
+            if (!_briPending) _briSend.Stop();   // otherwise the next tick sends the newest value
         }
     }
 

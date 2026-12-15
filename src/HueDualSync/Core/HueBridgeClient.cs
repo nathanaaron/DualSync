@@ -190,11 +190,19 @@ public sealed class HueBridgeClient : IDisposable
     }
 
     /// <summary>Switch all lights of an area on (to their last colour/brightness) or off.</summary>
-    public async Task SetAreaOnAsync(EntertainmentArea area, bool on, CancellationToken ct = default)
+    public Task SetAreaOnAsync(EntertainmentArea area, bool on, CancellationToken ct = default) =>
+        SetAreaAsync(area, new JsonObject { ["on"] = on }, ct);
+
+    /// <summary>Set the brightness (1–254) of an area's lights that are on.</summary>
+    public Task SetAreaBrightnessAsync(EntertainmentArea area, int bri, CancellationToken ct = default) =>
+        SetAreaAsync(area, new JsonObject { ["bri"] = Math.Clamp(bri, 1, 254) }, ct);
+
+    /// <summary>Send a v1 group action (e.g. on, bri) to an area's lights.</summary>
+    public async Task SetAreaAsync(EntertainmentArea area, JsonObject action, CancellationToken ct = default)
     {
         if (area.V1GroupId == "") throw new InvalidOperationException($"'{area.Name}' has no group id");
         var resp = await _http.PutAsync($"api/{_appKey}/groups/{area.V1GroupId}/action",
-            new StringContent(new JsonObject { ["on"] = on }.ToJsonString(), System.Text.Encoding.UTF8, "application/json"), ct);
+            new StringContent(action.ToJsonString(), System.Text.Encoding.UTF8, "application/json"), ct);
         resp.EnsureSuccessStatusCode();
         var body = await resp.Content.ReadAsStringAsync(ct);
         if (body.Contains("\"error\"")) throw new InvalidOperationException($"Bridge error: {Trim(body)}");

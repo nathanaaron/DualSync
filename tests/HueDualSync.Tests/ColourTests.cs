@@ -295,3 +295,15 @@ public class MasterBrightnessAndDisplayTests
         Assert.Equal(default, DisplayPlan.For(DisplayChange.TurnedOff, new AppSettings(), syncing: true));
     }
 }
+
+public class IdleBrightnessTests
+{
+    [Fact]
+    public void Sliders_map_to_hue_brightness()
+    {
+        Assert.Equal(254, LightPower.HueBrightness(100, new BridgeSettings { Brightness = 100 }));
+        Assert.Equal(127, LightPower.HueBrightness(50, new BridgeSettings { Brightness = 100 }));
+        Assert.Equal(64, LightPower.HueBrightness(50, new BridgeSettings { Brightness = 50 }));
+        Assert.Equal(1, LightPower.HueBrightness(0, new BridgeSettings { Brightness = 100 }));   // dimmest, not off
+    }
+}

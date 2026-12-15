@@ -21,6 +21,7 @@ public sealed class BridgePanel : UserControl
     public event Action<BridgeSettings>? BridgeEnabledChanged;
     public event Action<BridgeSettings>? AreaChanged;
     public event Action<BridgeSettings>? SettingsChanged;
+    public event Action<BridgeSettings>? BrightnessChanged;
     public event Action<BridgeSettings>? RemoveRequested;
 
     public BridgeSettings Bridge => _b;
@@ -69,7 +70,7 @@ public sealed class BridgePanel : UserControl
         new ToolTip().SetToolTip(_settings, "Colour settings for this bridge: saturation and white balance");
 
         _enabled.CheckedChanged += (_, _) => { _b.Enabled = _enabled.Checked; BridgeEnabledChanged?.Invoke(_b); };
-        _bri.ValueChanged += (_, _) => { _b.Brightness = _bri.Value; _briValue.Text = $"{_bri.Value}%"; SettingsChanged?.Invoke(_b); };
+        _bri.ValueChanged += (_, _) => { _b.Brightness = _bri.Value; _briValue.Text = $"{_bri.Value}%"; SettingsChanged?.Invoke(_b); BrightnessChanged?.Invoke(_b); };
         _delay.ValueChanged += (_, _) => { _b.DelayMs = (int)_delay.Value; SettingsChanged?.Invoke(_b); };
         _area.SelectedIndexChanged += (_, _) =>
         {
