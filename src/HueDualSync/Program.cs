@@ -12,14 +12,21 @@ internal static class Program
         if (args.Length > 0 && args[0] == "--cli")
             return Cli.Run(args.Skip(1).ToArray());
 
-        using var single = new Mutex(true, @"Local\HueDualSync.SingleInstance", out bool first);
-        if (!first)
+        using var single = new Mutex(false, @"Local\HueDualSync.SingleInstance");
+        // after a restart (theme change) the previous instance may need a moment to exit
+        bool acquired;
+        try { acquired = single.WaitOne(args.Contains("--restarted") ? 10_000 : 0); }
+        catch (AbandonedMutexException) { acquired = true; } // previous instance ended without releasing
+        if (!acquired)
         {
             MessageBox.Show("HueDualSync is already running – look for it in the system tray.", "HueDualSync");
             return 0;
         }
+        var settings = AppSettings.Load();
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm(AppSettings.Load(), startHidden: args.Contains("--minimized")));
+        Theme.Apply(settings.Theme);
+        Application.Run(new MainForm(settings, startHidden: args.Contains("--minimized")));
+        single.ReleaseMutex();
         return 0;
     }
 }
@@ -33,6 +40,7 @@ internal static class Cli
     {
         if (!Console.IsOutputRedirected) AttachConsole(-1);
         Console.OutputEncoding = System.Text.Encoding.UTF8;
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Log.ToConsole = true;
         try
         {

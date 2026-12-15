@@ -7,14 +7,14 @@ public sealed class BridgePanel : UserControl
 {
     private readonly BridgeSettings _b;
     private readonly CheckBox _enabled = new() { AutoSize = true, Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold) };
-    private readonly Label _sub = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(3, 6, 3, 0) };
+    private readonly Label _sub = new() { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(3, 6, 3, 0) };
     private readonly Label _status = new() { AutoSize = true, Margin = new Padding(3, 6, 3, 0) };
-    private readonly ComboBox _area = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 210 };
-    private readonly TrackBar _bri = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, Width = 150, AutoSize = false, Height = 30 };
-    private readonly Label _briValue = new() { AutoSize = true, Margin = new Padding(0, 8, 6, 0), Width = 40 };
-    private readonly NumericUpDown _delay = new() { Minimum = 0, Maximum = 2000, Increment = 10, Width = 65 };
-    private readonly Button _refresh = new() { Text = "↻", Width = 28, Height = 25 };
-    private readonly Button _remove = new() { Text = "Remove", AutoSize = true };
+    private readonly ComboBox _area = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 210, Margin = new Padding(3, 8, 3, 3) };
+    private readonly TrackBar _bri = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, Width = 150, AutoSize = false, Height = 30, Margin = new Padding(3, 6, 3, 3) };
+    private readonly Label _briValue = new() { AutoSize = true, Margin = new Padding(0, 11, 6, 0), Width = 40 };
+    private readonly NumericUpDown _delay = new() { Minimum = 0, Maximum = 2000, Increment = 10, Width = 75, Margin = new Padding(3, 8, 3, 3) };
+    private readonly Button _refresh = Theme.Button("↻");
+    private readonly Button _remove = Theme.Button("Remove");
     private bool _loading;
 
     public event Action<BridgeSettings>? BridgeEnabledChanged;
@@ -28,9 +28,14 @@ public sealed class BridgePanel : UserControl
     {
         _b = b;
         BorderStyle = BorderStyle.FixedSingle;
-        Padding = new Padding(6);
+        Padding = new Padding(10, 8, 10, 8);
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
+
+        _bri.Width = Theme.Em(this, 10);
+        _bri.Height = Theme.Em(this, 2);
+        _delay.Width = TextRenderer.MeasureText("20000", _delay.Font).Width + SystemInformation.VerticalScrollBarWidth;
+        _area.Width = Theme.Em(this, 12);
 
         _enabled.Text = b.Name;
         _enabled.Checked = b.Enabled;
@@ -38,7 +43,7 @@ public sealed class BridgePanel : UserControl
         _bri.Value = Math.Clamp(b.Brightness, 0, 100);
         _briValue.Text = $"{_bri.Value}%";
         _delay.Value = Math.Clamp(b.DelayMs, 0, 2000);
-        SetStatus("Idle", SystemColors.GrayText);
+        SetStatus("Idle", Theme.Muted);
 
         var top = Row();
         top.Controls.AddRange([_enabled, _sub, _status]);
@@ -100,26 +105,30 @@ public sealed class BridgePanel : UserControl
             _area.Items.Clear();
             _area.Items.Add("(bridge unreachable)");
             _area.SelectedIndex = 0;
-            SetStatus("Unreachable", Color.Firebrick);
+            SetStatus("Unreachable", Theme.Error);
             Log.Write($"[{_b.Name}] could not load areas: {ex.Message}");
         }
-        finally { _loading = false; }
+        finally
+        {
+            _loading = false;
+            Theme.FitCombo(_area, 12);
+        }
     }
 
     public void ShowSession(BridgeSession? s, bool syncing)
     {
         if (s is null)
         {
-            SetStatus(syncing && _b.Enabled ? "Not started" : (_b.Enabled ? "Ready" : "Off"), SystemColors.GrayText);
+            SetStatus(syncing && _b.Enabled ? "Not started" : (_b.Enabled ? "Ready" : "Off"), Theme.Muted);
             return;
         }
         var (text, color) = s.State switch
         {
-            SessionState.Streaming => ($"● Streaming {s.SendFps:0} fps", Color.ForestGreen),
-            SessionState.Starting => ("Connecting…", Color.DarkGoldenrod),
-            SessionState.Reconnecting => (s.StatusText, Color.DarkGoldenrod),
-            SessionState.Failed => ("⚠ " + s.StatusText, Color.Firebrick),
-            _ => (_b.Enabled ? "Ready" : "Off", SystemColors.GrayText)
+            SessionState.Streaming => ($"● Streaming {s.SendFps:0} fps", Theme.Ok),
+            SessionState.Starting => ("Connecting…", Theme.Warn),
+            SessionState.Reconnecting => (s.StatusText, Theme.Warn),
+            SessionState.Failed => ("⚠ " + s.StatusText, Theme.Error),
+            _ => (_b.Enabled ? "Ready" : "Off", Theme.Muted)
         };
         SetStatus(text, color);
     }
@@ -131,5 +140,5 @@ public sealed class BridgePanel : UserControl
     }
 
     private static FlowLayoutPanel Row() => new() { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-    private static Label Caption(string t) => new() { Text = t, AutoSize = true, Margin = new Padding(8, 7, 2, 0) };
+    private static Label Caption(string t) => new() { Text = t, AutoSize = true, Margin = new Padding(10, 12, 2, 0) };
 }

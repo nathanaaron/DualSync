@@ -13,6 +13,8 @@ single Windows app — like running two copies of the Hue Sync app.
 * **Capture** picks the display; **Intensity** is the smoothing (Subtle … Intense), as in Hue Sync.
 * `HueDualSync.exe --minimized` starts in the tray.
 
+Theme: Dark by default; Light or System via the Theme menu (restarts the app).
+
 Settings: `%APPDATA%\HueDualSync\settings.json` (client keys are DPAPI-encrypted to your Windows user).
 Log: `%APPDATA%\HueDualSync\log.txt`.
 

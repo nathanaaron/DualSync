@@ -10,10 +10,11 @@ public sealed class MainForm : Form
     private readonly bool _startHidden;
     private bool _exiting;
 
-    private readonly Button _startStop = new() { Text = "Start sync", Width = 150, Height = 40, Font = new Font(SystemFonts.MessageBoxFont!.FontFamily, 11f, FontStyle.Bold) };
-    private readonly Label _summary = new() { AutoSize = true, Margin = new Padding(10, 13, 3, 0), ForeColor = SystemColors.GrayText };
-    private readonly ComboBox _display = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 320 };
-    private readonly ComboBox _intensity = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
+    private readonly Button _startStop = Theme.Button("Start sync", primary: true);
+    private readonly Label _summary = new() { AutoSize = true, Margin = new Padding(12, 16, 3, 0), ForeColor = Theme.Muted };
+    private readonly ComboBox _display = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 340, Margin = new Padding(3, 6, 3, 3) };
+    private readonly ComboBox _intensity = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120, Margin = new Padding(3, 6, 3, 3) };
+    private readonly ComboBox _theme = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100, Margin = new Padding(3, 6, 3, 3) };
     private readonly FlowLayoutPanel _bridges = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Dock = DockStyle.Fill };
     private readonly TextBox _log = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Font = new Font("Consolas", 8.5f) };
     private readonly NotifyIcon _tray = new() { Text = "HueDualSync" };
@@ -27,8 +28,8 @@ public sealed class MainForm : Form
         _engine = new SyncEngine(settings);
 
         Text = $"HueDualSync {Application.ProductVersion}";
-        ClientSize = new Size(820, 560);
-        MinimumSize = new Size(700, 400);
+        ClientSize = new Size(Theme.Em(this, 54), Theme.Em(this, 32));
+        MinimumSize = new Size(Theme.Em(this, 48), Theme.Em(this, 28));
         StartPosition = FormStartPosition.CenterScreen;
         Icon = _tray.Icon = MakeIcon();
 
@@ -39,6 +40,18 @@ public sealed class MainForm : Form
         _intensity.Items.AddRange(Enum.GetNames<Intensity>());
         _intensity.SelectedItem = _settings.Intensity.ToString();
         _intensity.SelectedIndexChanged += (_, _) => { _settings.Intensity = Enum.Parse<Intensity>((string)_intensity.SelectedItem!); Save(); };
+        _theme.Items.AddRange(Enum.GetNames<AppTheme>());
+        _theme.SelectedItem = _settings.Theme.ToString();
+        _theme.SelectedIndexChanged += async (_, _) =>
+        {
+            var t = Enum.Parse<AppTheme>((string)_theme.SelectedItem!);
+            if (t == _settings.Theme) return;
+            _settings.Theme = t;
+            Save();
+            if (MessageBox.Show(this, "The theme applies after HueDualSync restarts. Restart now?", "Theme",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                await RestartAsync();
+        };
         _display.SelectedIndexChanged += async (_, _) =>
         {
             if (_display.SelectedItem is not DisplayChoice d || d.DeviceName == _settings.DisplayDeviceName) return;
@@ -46,6 +59,10 @@ public sealed class MainForm : Form
             Save();
             if (_engine.IsRunning) { await _engine.StopAsync(); await _engine.StartAsync(); }
         };
+
+        Theme.FitCombo(_display, 12);
+        Theme.FitCombo(_intensity);
+        Theme.FitCombo(_theme);
 
         foreach (var b in _settings.Bridges) AddBridgePanel(b);
         _startStop.Click += async (_, _) => await ToggleSyncAsync();
@@ -62,14 +79,14 @@ public sealed class MainForm : Form
         header.Controls.AddRange([_startStop, _summary]);
 
         var options = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-        options.Controls.AddRange([Caption("Capture"), _display, Caption("Intensity"), _intensity]);
+        options.Controls.AddRange([Caption("Capture"), _display, Caption("Intensity"), _intensity, Caption("Theme"), _theme]);
 
-        var addBridge = new Button { Text = "Add bridge…", AutoSize = true };
+        var addBridge = Theme.Button("Add bridge…");
         addBridge.Click += (_, _) => AddBridge();
-        var bridgesHeader = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-        bridgesHeader.Controls.AddRange([new Label { Text = "Bridges", AutoSize = true, Font = new Font(Font.FontFamily, 10f, FontStyle.Bold), Margin = new Padding(3, 8, 10, 0) }, addBridge]);
+        var bridgesHeader = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0, 8, 0, 0) };
+        bridgesHeader.Controls.AddRange([new Label { Text = "Bridges", AutoSize = true, Font = new Font(Font.FontFamily, 10f, FontStyle.Bold), Margin = new Padding(3, 11, 10, 0) }, addBridge]);
 
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(8) };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(10) };
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -249,6 +266,12 @@ public sealed class MainForm : Form
         Application.Exit();
     }
 
+    private async Task RestartAsync()
+    {
+        System.Diagnostics.Process.Start(Environment.ProcessPath!, "--restarted");
+        await ExitAsync();
+    }
+
     private void ShowWindow()
     {
         Show();
@@ -261,7 +284,7 @@ public sealed class MainForm : Form
         if (IsHandleCreated && !IsDisposed) BeginInvoke(a);
     }
 
-    private static Label Caption(string t) => new() { Text = t, AutoSize = true, Margin = new Padding(3, 7, 3, 0) };
+    private static Label Caption(string t) => new() { Text = t, AutoSize = true, Margin = new Padding(10, 10, 3, 0) };
 
     private static Icon MakeIcon()
     {

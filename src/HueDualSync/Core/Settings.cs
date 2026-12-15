@@ -9,6 +9,8 @@ public enum BridgeKind { DiyHue, HueBridge }
 
 public enum Intensity { Subtle, Moderate, High, Intense }
 
+public enum AppTheme { Dark, Light, System }
+
 /// <summary>One paired bridge. Brightness/delay are read live by the sync engine.</summary>
 public sealed class BridgeSettings
 {
@@ -47,6 +49,7 @@ public sealed class AppSettings
     public string DisplayDeviceName { get; set; } = "";
     public Intensity Intensity { get; set; } = Intensity.Moderate;
     public bool StartMinimized { get; set; }
+    public AppTheme Theme { get; set; } = AppTheme.Dark;
 
     public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HueDualSync");
     private static string FilePath => Path.Combine(Folder, "settings.json");
