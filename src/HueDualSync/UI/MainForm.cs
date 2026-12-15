@@ -1,4 +1,3 @@
-using System.Drawing.Drawing2D;
 using HueDualSync.Core;
 
 namespace HueDualSync.UI;
@@ -31,7 +30,8 @@ public sealed class MainForm : Form
         ClientSize = new Size(Theme.Em(this, 54), Theme.Em(this, 32));
         MinimumSize = new Size(Theme.Em(this, 48), Theme.Em(this, 28));
         StartPosition = FormStartPosition.CenterScreen;
-        Icon = _tray.Icon = MakeIcon();
+        Icon = AppIcon(new Size(Theme.Em(this, 2), Theme.Em(this, 2)));
+        _tray.Icon = AppIcon(SystemInformation.SmallIconSize);
 
         BuildLayout();
         BuildTray();
@@ -286,17 +286,11 @@ public sealed class MainForm : Form
 
     private static Label Caption(string t) => new() { Text = t, AutoSize = true, Margin = new Padding(10, 10, 3, 0) };
 
-    private static Icon MakeIcon()
+    /// <summary>Load the embedded app icon at a given size (the .ico holds 16–256 px frames).</summary>
+    private static Icon AppIcon(Size size)
     {
-        using var bmp = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var left = new LinearGradientBrush(new Rectangle(2, 2, 28, 28), Color.FromArgb(255, 140, 0), Color.FromArgb(220, 40, 160), 45f);
-            g.FillEllipse(left, 2, 6, 18, 20);
-            using var right = new LinearGradientBrush(new Rectangle(2, 2, 28, 28), Color.FromArgb(0, 170, 255), Color.FromArgb(120, 60, 255), 45f);
-            g.FillEllipse(right, 12, 6, 18, 20);
-        }
-        return Icon.FromHandle(bmp.GetHicon());
+        using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("HueDualSync.app.ico")
+                           ?? throw new InvalidOperationException("App icon resource missing");
+        return new Icon(stream, size);
     }
 }
