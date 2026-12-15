@@ -50,6 +50,7 @@ internal static class Cli
                 "list" => List().GetAwaiter().GetResult(),
                 "area" when a.Length >= 3 => SetArea(a[1], a[2]),
                 "enable" when a.Length >= 3 => SetEnabled(a[1], a[2] == "on"),
+                "autostart" => SetAutostart(a.Length > 1 ? a[1] : null),
                 "adjust" when a.Length >= 2 => Adjust(a[1], a.Skip(2).ToArray()).GetAwaiter().GetResult(),
                 "sweep" => Sweep(a.Length > 1 ? int.Parse(a[1]) : 10).GetAwaiter().GetResult(),
                 "sync" => Sync(a.Length > 1 ? int.Parse(a[1]) : 15).GetAwaiter().GetResult(),
@@ -71,6 +72,7 @@ internal static class Cli
               list                   show paired bridges and their entertainment areas
               area <bridge> <areaId> choose the entertainment area (bridge = name, ip or id)
               enable <bridge> on|off select / deselect a bridge
+              autostart [on|off]             start with Windows (in the tray); no argument shows it
               adjust <bridge> [--light <name>] [key=value ...]
                                      colour settings for all lights, or one light on top of those;
                                      no key=value shows the current values. Keys: saturation (0-300),
@@ -131,6 +133,13 @@ internal static class Cli
         var s = AppSettings.Load();
         Find(s, key).Enabled = on;
         s.Save();
+        return 0;
+    }
+
+    private static int SetAutostart(string? onOff)
+    {
+        if (onOff is not null) Autostart.Set(onOff.Equals("on", StringComparison.OrdinalIgnoreCase));
+        Console.WriteLine(Autostart.IsEnabled ? $"Starts with Windows: {(Autostart.IsCurrent ? "yes" : "yes, but from another location")}" : "Starts with Windows: no");
         return 0;
     }
 

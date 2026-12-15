@@ -26,6 +26,7 @@ public sealed class MainForm : Form
     private readonly ToolStripMenuItem _trayLights = new("Turn lights off");
     private readonly System.Windows.Forms.Timer _lightsPoll = new() { Interval = 20_000 };
     private bool _lightsBusy;
+    private bool _launched;
     // brightness changes while not syncing go to the lights directly, coalesced (the Hue bridge allows ~1 group command/s)
     private readonly System.Windows.Forms.Timer _briSend = new() { Interval = 400 };
     private bool _briPending, _briSending;
@@ -289,6 +290,8 @@ public sealed class MainForm : Form
     {
         base.OnHandleCreated(e);
         _displayNotify = DisplayPower.Register(Handle);
+        // runs even when starting hidden in the tray (Load/Shown only fire once the window is shown)
+        if (!_launched) { _launched = true; BeginInvoke(async () => await StartOnLaunchAsync()); }
         if (_displayNotify == IntPtr.Zero) Log.Write("Could not watch the display power state");
     }
 
@@ -394,6 +397,19 @@ public sealed class MainForm : Form
             _lights.Checked = on;
             _trayLights.Text = on ? "Turn lights off" : "Turn lights on";
         }
+    }
+
+    private async Task StartOnLaunchAsync()
+    {
+        if (!_settings.StartSyncOnLaunch || _engine.IsRunning || !_settings.Bridges.Any(b => b.Enabled && b.IsPaired)) return;
+        Log.Write("Starting sync (start sync when HueDualSync starts)");
+        try
+        {
+            await _engine.StartAsync();   // bridges not reachable yet (e.g. right after boot) keep retrying
+            _lights.Checked = true;
+        }
+        catch (Exception ex) { Log.Write($"Sync error: {ex.Message}"); }
+        RefreshStatus();
     }
 
     private void ShowOptions()

@@ -3,6 +3,23 @@
 All notable changes to HueDualSync. Versions are numeric (v0.1, v0.2, …); v1.0 will be the first
 stable, complete build. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.13] – 2026-12-15
+
+### Added
+- Options → *Startup*: **Start HueDualSync when Windows starts** (in the tray, via the current user's Run
+  key – no admin rights) and **Start sync when HueDualSync starts**. The startup entry is refreshed if the
+  app has moved. CLI: `--cli autostart [on|off]`.
+
+### Fixed
+- A bridge that can't be reached when sync starts no longer fails for good: it shows *Waiting for the
+  bridge…* and retries every 5 s until it answers, then joins the sync. Found when the genuine bridge
+  installed a firmware update (2026-12-15 14:48) and refused connections / answered HTTP 500 while
+  restarting. Wrong certificates and missing areas still fail straight away.
+- Bridge server errors (HTTP 5xx) are reported as "Bridge is busy or restarting" instead of dumping the
+  bridge's HTML error page into the log; full details go on a separate log line.
+- Stopping sync while a bridge is still connecting no longer leaves its stream open.
+- 1 unit test (which errors are retried) – 34 in total.
+
 ## [0.12] – 2026-12-15
 
 ### Changed
@@ -176,6 +193,7 @@ each selectable on its own. Tested against diyHue.
 - `--cli` mode: `pair`, `list`, `area`, `enable`, `sweep` (test colours), `sync` (headless).
 - Verified on diyHue: 50 fps, 0 dropped frames, lights restored when the stream stops.
 
+[0.13]: https://github.com/nathanaaron/DualSync/compare/v0.12...v0.13
 [0.12]: https://github.com/nathanaaron/DualSync/compare/v0.11...v0.12
 [0.11]: https://github.com/nathanaaron/DualSync/compare/v0.10...v0.11
 [0.10]: https://github.com/nathanaaron/DualSync/compare/v0.9...v0.10

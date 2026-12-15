@@ -307,3 +307,16 @@ public class IdleBrightnessTests
         Assert.Equal(1, LightPower.HueBrightness(0, new BridgeSettings { Brightness = 100 }));   // dimmest, not off
     }
 }
+
+public class TemporaryErrorTests
+{
+    [Fact]
+    public void Restarting_or_unreachable_bridges_are_retried_but_wrong_certificates_are_not()
+    {
+        Assert.True(BridgeSession.IsTemporary(new BridgeBusyException(500)));
+        Assert.True(BridgeSession.IsTemporary(new TaskCanceledException()));
+        Assert.True(BridgeSession.IsTemporary(new HttpRequestException("refused", new System.Net.Sockets.SocketException(10061))));
+        Assert.False(BridgeSession.IsTemporary(new HttpRequestException("cert", new System.Security.Authentication.AuthenticationException())));
+        Assert.False(BridgeSession.IsTemporary(new InvalidOperationException("Choose an entertainment area for this bridge")));
+    }
+}

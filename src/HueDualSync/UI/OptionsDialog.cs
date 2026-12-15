@@ -17,6 +17,10 @@ public sealed class OptionsDialog : Form
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         Padding = new Padding(16);
 
+        var autostart = Check("Start HueDualSync when Windows starts (in the tray)", Autostart.IsEnabled);
+        autostart.Margin = new Padding(3, 4, 3, 2);
+        var syncOnLaunch = Check("Start sync when HueDualSync starts", s.StartSyncOnLaunch);
+        syncOnLaunch.Margin = new Padding(3, 2, 3, 2);
         var lightsOn = Check("Turn the lights on", s.LightsOnWhenDisplayOn);
         var syncOn = Check("Start sync", s.StartWhenDisplayOn);
         var lightsOff = Check("Turn the lights off (stops sync first)", s.LightsOffWhenDisplayOff);
@@ -28,6 +32,17 @@ public sealed class OptionsDialog : Form
         {
             (s.LightsOnWhenDisplayOn, s.StartWhenDisplayOn, s.LightsOffWhenDisplayOff, s.StopWhenDisplayOff) =
                 (lightsOn.Checked, syncOn.Checked, lightsOff.Checked, syncOff.Checked);
+            s.StartSyncOnLaunch = syncOnLaunch.Checked;
+            try
+            {
+                // also refresh it if the app has moved since it was turned on
+                if (autostart.Checked != Autostart.IsEnabled || (autostart.Checked && !Autostart.IsCurrent)) Autostart.Set(autostart.Checked);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Could not change starting with Windows: {ex.Message}", "Options", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
             DialogResult = DialogResult.OK;
         };
         cancel.DialogResult = DialogResult.Cancel;
@@ -37,7 +52,11 @@ public sealed class OptionsDialog : Form
         buttons.Controls.AddRange([ok, cancel]);
 
         var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
-        stack.Controls.Add(Heading("Display"));
+        stack.Controls.Add(Heading("Startup"));
+        stack.Controls.AddRange([autostart, syncOnLaunch]);
+        var display = Heading("Display");
+        display.Margin = new Padding(3, 16, 3, 4);
+        stack.Controls.Add(display);
         stack.Controls.Add(Help("Follows Windows turning the screen on and off (e.g. display sleep). Applies to the selected " +
                                 "bridges' entertainment areas. Opening HueDualSync with the screen already on doesn't count."));
         stack.Controls.Add(SubHeading("When the display turns on"));

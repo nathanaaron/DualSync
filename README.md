@@ -17,10 +17,13 @@ single Windows app — like running two copies of the Hue Sync app.
 * **Lights** switch (next to Start sync, also in the tray menu) turns the selected bridges' entertainment-area lights
   on (to their last colour and brightness) or off, without syncing. Turning them off while syncing stops sync first,
   since the stream overrides on/off.
-* **Options…** – app-wide options, separate from each bridge's settings. *Display*: when Windows turns the screen on,
+* **Options…** – app-wide options, separate from each bridge's settings. *Startup*: **start HueDualSync when Windows
+  starts** (in the tray) and **start sync when HueDualSync starts**. *Display*: when Windows turns the screen on,
   **turn the lights on** and/or **start sync**; when it turns the screen off (e.g. display sleep), **turn the lights
   off** and/or **stop sync**. Only real changes count, not the state when the app starts.
 * Per bridge: **Area** (entertainment area), **Brightness**, **Delay ms** (to line up a slower bridge).
+* A bridge that can't be reached when sync starts (e.g. restarting after a firmware update, or the PC just booted)
+  shows *Waiting for the bridge…* and joins by itself once it answers.
 * Per bridge **Settings…**, for **All lights** or for **one light** on top of those (pick under *Adjust*):
   * **Saturation**: overall 0–300 % (100 % = as captured) plus per-colour **Red / Green / Blue** 0–200 %
     (blended by hue, multiplied on top of overall), applied live with a before/after preview.
@@ -47,6 +50,7 @@ HueDualSync.exe --cli pair <ip>              pair (press the link button within 
 HueDualSync.exe --cli list                   bridges, areas, channel positions
 HueDualSync.exe --cli area <bridge> <areaId> choose area
 HueDualSync.exe --cli enable <bridge> on|off select / deselect
+HueDualSync.exe --cli autostart [on|off]     start with Windows (in the tray)
 HueDualSync.exe --cli adjust <bridge> [--light <name>] [key=value …]
         colour settings (no key=value shows them). Keys: saturation (0–300), red green blue (0–200),
         temperature tint (-100…100), gain-red gain-green gain-blue (50–150).

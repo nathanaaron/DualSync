@@ -4,10 +4,8 @@ Planned changes and known bugs. Move items to `CHANGELOG.md` when they ship.
 
 ## Next up
 - [ ] Tune the per-bridge delay so the genuine bridge and diyHue line up (both stream fine together).
-- [ ] Start with Windows, so *Start sync when the display turns on* also works after a reboot.
 
 ## Features
-- [ ] Optionally start syncing on launch.
 - [ ] Global hotkey to start/stop sync.
 - [ ] Find bridges automatically (mDNS / Hue discovery) instead of typing the IP.
 - [ ] Follow a bridge whose IP changes (look it up again by bridge id instead of needing a re-pair).
@@ -25,9 +23,6 @@ Planned changes and known bugs. Move items to `CHANGELOG.md` when they ship.
 - [ ] Installer / single-file build and an update check.
 
 ## Bugs / known issues
-- [ ] **Stopping while a bridge is still connecting** can leave its entertainment stream open:
-      `BridgeSession.StartAsync` starts the sender and keeps the DTLS session after `ConnectAsync`
-      returns even if `StopAsync` ran meanwhile. The bridge ends it by itself after ~10 s without data.
 - [ ] **Delay buffer can be too short at very high frame rates**: the history keeps 400 frames, so at
       a capture rate above ~200 fps a 2000 ms delay is cut short.
 - [ ] The light outside the selected entertainment area reports no colour in diyHue's API (`xy`

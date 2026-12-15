@@ -134,6 +134,8 @@ public sealed class AppSettings
     public AppTheme Theme { get; set; } = AppTheme.Dark;
     /// <summary>Master brightness in percent, multiplied with each bridge's own brightness.</summary>
     public int MasterBrightness { get; set; } = 100;
+    /// <summary>Start syncing as soon as the app starts (e.g. with Windows).</summary>
+    public bool StartSyncOnLaunch { get; set; }
     /// <summary>Start syncing when Windows turns the display back on.</summary>
     public bool StartWhenDisplayOn { get; set; }
     /// <summary>Stop syncing when Windows turns the display off.</summary>

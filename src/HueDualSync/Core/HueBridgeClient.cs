@@ -24,6 +24,12 @@ public sealed record BridgeInfo(string Name, string BridgeId, string ModelId, st
 
 public sealed class LinkButtonNotPressedException() : Exception("The link button has not been pressed.");
 
+/// <summary>The bridge answered with a server error (5xx), e.g. while it restarts after a firmware update.</summary>
+public sealed class BridgeBusyException(int status) : Exception($"Bridge is busy or restarting (HTTP {status})")
+{
+    public int Status { get; } = status;
+}
+
 /// <summary>
 /// REST access to a Hue bridge or diyHue (both speak the same API).
 /// HTTPS is used throughout; the certificate is pinned by SHA-256 after pairing.
@@ -230,6 +236,7 @@ public sealed class HueBridgeClient : IDisposable
     {
         var resp = await _http.PutAsJsonAsync($"clip/v2/resource/entertainment_configuration/{areaId}", new { action }, ct);
         var body = await resp.Content.ReadAsStringAsync(ct);
+        if ((int)resp.StatusCode >= 500) throw new BridgeBusyException((int)resp.StatusCode);
         if (!resp.IsSuccessStatusCode)
             throw new InvalidOperationException($"Bridge refused '{action}' ({(int)resp.StatusCode}): {Trim(body)}");
         var j = JsonNode.Parse(body) as JsonObject;
@@ -241,6 +248,7 @@ public sealed class HueBridgeClient : IDisposable
     {
         var resp = await _http.GetAsync(path, ct);
         var body = await resp.Content.ReadAsStringAsync(ct);
+        if ((int)resp.StatusCode >= 500) throw new BridgeBusyException((int)resp.StatusCode);
         if (!resp.IsSuccessStatusCode)
             throw new InvalidOperationException($"GET {path} failed ({(int)resp.StatusCode}): {Trim(body)}");
         return JsonNode.Parse(body) as JsonObject ?? new JsonObject();

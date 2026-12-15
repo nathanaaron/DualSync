@@ -48,17 +48,73 @@ public sealed class BridgeSession
         try
         {
             await ConnectAsync();
-            _sender = new Thread(SendLoop) { IsBackground = true, Name = $"Send {_cfg.Name}", Priority = ThreadPriority.AboveNormal };
-            _sender.Start();
+            if (!await StartSenderUnlessStoppedAsync()) return;
+        }
+        catch (Exception ex) when (IsTemporary(ex))
+        {
+            // e.g. the bridge is restarting after a firmware update: keep trying in the background
+            await SafeStopRemoteAsync();
+            SetState(SessionState.Reconnecting, $"Waiting for the bridge… ({Describe(ex)})");
+            Log.Write($"[{_cfg.Name}] not reachable yet, retrying: {Describe(ex)}");
+            _ = Task.Run(RetryStartAsync);
         }
         catch (Exception ex)
         {
             _running = false;
             await SafeStopRemoteAsync();
             SetState(SessionState.Failed, Describe(ex));
-            Log.Write($"[{_cfg.Name}] start failed: {ex}");
+            Log.Write($"[{_cfg.Name}] start failed: {Describe(ex)}");
+            Log.Write($"[{_cfg.Name}] details: {ex}");
         }
     }
+
+    /// <summary>Start sending, unless sync was stopped while connecting – then close the new stream again.</summary>
+    private async Task<bool> StartSenderUnlessStoppedAsync()
+    {
+        if (_running) { StartSender(); return true; }
+        _stream?.Dispose();
+        _stream = null;
+        await SafeStopRemoteAsync();
+        SetState(SessionState.Stopped, "Idle");
+        return false;
+    }
+
+    private void StartSender()
+    {
+        _sender = new Thread(SendLoop) { IsBackground = true, Name = $"Send {_cfg.Name}", Priority = ThreadPriority.AboveNormal };
+        _sender.Start();
+    }
+
+    private async Task RetryStartAsync()
+    {
+        while (_running)
+        {
+            for (int i = 0; i < 50 && _running; i++) await Task.Delay(100);   // 5 s, stopping promptly
+            if (!_running) return;
+            try
+            {
+                await ConnectAsync();
+                if (await StartSenderUnlessStoppedAsync()) Log.Write($"[{_cfg.Name}] reachable again");
+                return;
+            }
+            catch (Exception ex) when (IsTemporary(ex))
+            {
+                SetState(SessionState.Reconnecting, $"Waiting for the bridge… ({Describe(ex)})");
+            }
+            catch (Exception ex)
+            {
+                _running = false;
+                SetState(SessionState.Failed, Describe(ex));
+                Log.Write($"[{_cfg.Name}] start failed: {Describe(ex)}");
+                return;
+            }
+        }
+    }
+
+    /// <summary>Errors that go away by themselves: the bridge is unreachable, slow or restarting.</summary>
+    public static bool IsTemporary(Exception ex) => ex is HttpRequestException { InnerException: not System.Security.Authentication.AuthenticationException }
+        or TaskCanceledException or TimeoutException or BridgeBusyException or System.Net.Sockets.SocketException
+        or Org.BouncyCastle.Tls.TlsTimeoutException;
 
     private async Task ConnectAsync()
     {
@@ -248,6 +304,7 @@ public sealed class BridgeSession
             => "Bridge certificate changed since pairing – re-pair the bridge",
         HttpRequestException h => $"Bridge not reachable ({h.Message})",
         TaskCanceledException => "Bridge did not answer in time",
+        BridgeBusyException => "Bridge is busy or restarting, e.g. after a firmware update",
         Org.BouncyCastle.Tls.TlsTimeoutException => "Entertainment handshake timed out",
         _ => ex.Message
     };
