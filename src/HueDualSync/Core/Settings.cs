@@ -11,6 +11,9 @@ public enum Intensity { Subtle, Moderate, High, Intense }
 
 public enum AppTheme { Dark, Light, System }
 
+/// <summary>Flash a light (by entertainment id), starting at a <see cref="System.Diagnostics.Stopwatch"/> timestamp.</summary>
+public sealed record IdentifyRequest(string LightId, long StartTimestamp);
+
 /// <summary>
 /// Colour adjustments for all of a bridge's lights, or for one light on top of those.
 /// Percentages are 100 = unchanged; temperature and tint are 0 = unchanged.
@@ -97,6 +100,10 @@ public sealed class BridgeSettings
         if (a == LightAdjust.Neutral) copy.Remove(lightId); else copy[lightId] = a;
         Lights = copy;
     }
+
+    private IdentifyRequest? _identify;
+    /// <summary>While streaming: flash this light for a moment so it can be found. Never saved.</summary>
+    [JsonIgnore] public IdentifyRequest? Identify { get => Volatile.Read(ref _identify); set => Volatile.Write(ref _identify, value); }
 
     private volatile bool _whitePreview;
     /// <summary>

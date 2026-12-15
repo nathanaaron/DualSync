@@ -20,7 +20,8 @@ single Windows app — like running two copies of the Hue Sync app.
     that bridge's lights show white (each with its own balance) so you can match them, and return to the picture
     when you let go.
   * A light's own values stack on the All lights values (saturation and gains multiply, temperature and tint add);
-    lights with their own values are marked *(adjusted)*.
+    lights with their own values are marked *(adjusted)*. Picking a light flashes it (also the **Flash** button),
+    so you can tell which physical light it is.
   The settings window stays open (and on top) when the main window is minimised.
 * **Capture** picks the display; **Intensity** is the smoothing (Subtle … Intense), as in Hue Sync.
 * `HueDualSync.exe --minimized` starts in the tray.

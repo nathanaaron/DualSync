@@ -38,6 +38,8 @@ public sealed class BridgeSettingsDialog : Form
     private readonly Button _reset = Theme.Button("Reset everything");
     private bool _mouseHeld;
     private bool _relabeling;
+    private readonly Button _flash = Theme.Button("Flash");
+    private CancellationTokenSource? _blink;
 
     public BridgeSettingsDialog(BridgeSettings b, Func<bool> isStreaming)
     {
@@ -69,7 +71,10 @@ public sealed class BridgeSettingsDialog : Form
         // --- What to adjust
         var targetRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 0) };
         targetRow.Controls.AddRange([new Label { Text = "Adjust", AutoSize = false, Width = Theme.Em(this, 4.5), Height = Theme.Em(this, 1.5),
-                                                 Margin = new Padding(3, 11, 6, 0), Font = new Font(Font, FontStyle.Bold) }, _targetBox]);
+                                                 Margin = new Padding(3, 11, 6, 0), Font = new Font(Font, FontStyle.Bold) }, _targetBox, _flash]);
+        _flash.Margin = new Padding(8, 6, 3, 3);
+        _flash.Enabled = false;
+        _flash.Click += (_, _) => { if (_targetBox.SelectedItem is LightChoice { Id: not null } c) IdentifyLight(c); };
 
         // --- Saturation
         var saturation = new CollapsibleSection("Saturation");
@@ -147,6 +152,8 @@ public sealed class BridgeSettingsDialog : Form
             if (_relabeling || _targetBox.SelectedItem is not LightChoice c) return;
             _target = c.Id;
             _targetName = c.Name;
+            _flash.Enabled = c.Id is not null;
+            if (c.Id is not null) IdentifyLight(c);
             RefreshSliders();
             UpdateTargetText();
             UpdateWhiteHint(false);
@@ -157,6 +164,7 @@ public sealed class BridgeSettingsDialog : Form
         FormClosed += (_, _) =>
         {
             _whiteRelease.Dispose();
+            _b.Identify = null;
             if (DialogResult != DialogResult.OK)
             {
                 _b.SetAdjust(null, _originalBridge);
@@ -185,7 +193,7 @@ public sealed class BridgeSettingsDialog : Form
     {
         _targetHint.Text = _target is null
             ? "Every light on this bridge. Choose a light to fine-tune it on top of these values."
-            : $"Only {_targetName}, on top of the All lights values.";
+            : $"Only {_targetName} (it flashes when picked), on top of the All lights values.";
         _targetHint.ForeColor = Theme.Muted;
         _reset.Text = _target is null ? "Reset everything" : $"Reset {_targetName}";
     }
@@ -208,7 +216,7 @@ public sealed class BridgeSettingsDialog : Form
             for (int i = 0; i < _targetBox.Items.Count; i++)
             {
                 var item = (LightChoice)_targetBox.Items[i]!;
-                var fresh = Choice(item.Id, item.Name);
+                var fresh = Choice(item.Id, item.Name, item.V1Id);
                 if (fresh.Text == item.Text) continue;
                 bool selected = _targetBox.SelectedIndex == i;
                 _targetBox.Items[i] = fresh;
@@ -228,7 +236,7 @@ public sealed class BridgeSettingsDialog : Form
             if (area is null || IsDisposed) return;
             var lights = await client.GetLightsAsync(area);
             if (IsDisposed) return;
-            foreach (var l in lights) _targetBox.Items.Add(Choice(l.Id, l.Name));
+            foreach (var l in lights) _targetBox.Items.Add(Choice(l.Id, l.Name, l.V1Id));
             Theme.FitCombo(_targetBox, 16);
         }
         catch (Exception ex)
@@ -238,13 +246,36 @@ public sealed class BridgeSettingsDialog : Form
     }
 
     /// <summary>An entry of the Adjust list; <see cref="Text"/> marks lights that have their own values.</summary>
-    private sealed record LightChoice(string? Id, string Name, string Text)
+    private sealed record LightChoice(string? Id, string Name, string Text, string V1Id)
     {
         public override string ToString() => Text;
     }
 
-    private LightChoice Choice(string? id, string name) =>
-        new(id, name, id is not null && _b.Lights.ContainsKey(id) ? $"{name}  (adjusted)" : name);
+    private LightChoice Choice(string? id, string name, string v1Id = "") =>
+        new(id, name, id is not null && _b.Lights.ContainsKey(id) ? $"{name}  (adjusted)" : name, v1Id);
+
+    /// <summary>
+    /// Flash a light so it can be found: through the stream while syncing (light commands are ignored then),
+    /// otherwise with ordinary light commands that put its previous state back afterwards.
+    /// </summary>
+    private async void IdentifyLight(LightChoice c)
+    {
+        if (_isStreaming())
+        {
+            _b.Identify = new IdentifyRequest(c.Id!, System.Diagnostics.Stopwatch.GetTimestamp());
+            return;
+        }
+        if (c.V1Id == "") return;
+        _blink?.Cancel();
+        var cts = _blink = new CancellationTokenSource();
+        try
+        {
+            using var client = HueBridgeClient.For(_b);
+            await client.BlinkLightAsync(c.V1Id, 3, cts.Token);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Log.Write($"[{_b.Name}] could not flash {c.Name}: {ex.Message}"); }
+    }
 
     /// <summary>Label + slider + value; writes to the bridge settings live (the sender picks it up next frame).</summary>
     private FlowLayoutPanel SliderRow(string caption, int min, int max, int tick, int small, Func<int> get, Action<int> set, int width,

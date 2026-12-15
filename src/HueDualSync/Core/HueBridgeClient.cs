@@ -10,7 +10,8 @@ namespace HueDualSync.Core;
 public sealed record ChannelPosition(double X, double Y, double Z);
 /// <param name="LightId">The light's entertainment service id (shared by all channels of one gradient light).</param>
 public sealed record EntertainmentChannel(int ChannelId, ChannelPosition Position, int MemberCount, string LightId = "");
-public sealed record EntertainmentLight(string Id, string Name)
+/// <param name="V1Id">The light's number in the v1 API ("/lights/N"), used to flash it when not streaming.</param>
+public sealed record EntertainmentLight(string Id, string Name, string V1Id = "")
 {
     public override string ToString() => Name;
 }
@@ -30,6 +31,7 @@ public sealed class HueBridgeClient : IDisposable
 {
     private readonly HttpClient _http;
     private readonly string _ip;
+    private readonly string? _appKey;
     private string? _seenCertSha256;
 
     public string? SeenCertSha256 => _seenCertSha256;
@@ -38,6 +40,7 @@ public sealed class HueBridgeClient : IDisposable
     public HueBridgeClient(string ip, string? appKey, string? pinnedCertSha256)
     {
         _ip = ip.Trim();
+        _appKey = appKey;
         var handler = new SocketsHttpHandler
         {
             ConnectTimeout = TimeSpan.FromSeconds(4),
@@ -129,16 +132,66 @@ public sealed class HueBridgeClient : IDisposable
         foreach (var d in devices["data"]?.AsArray() ?? new JsonArray())
             if ((string?)d?["id"] is { } id) deviceNames[id] = (string?)d!["metadata"]?["name"] ?? id;
         var owner = new Dictionary<string, string>();
+        var v1Ids = new Dictionary<string, string>();
         foreach (var e in services["data"]?.AsArray() ?? new JsonArray())
-            if ((string?)e?["id"] is { } id && (string?)e!["owner"]?["rid"] is { } dev) owner[id] = dev;
+        {
+            if ((string?)e?["id"] is not { } id) continue;
+            if ((string?)e!["owner"]?["rid"] is { } dev) owner[id] = dev;
+            if ((string?)e["id_v1"] is { } v1 && v1.StartsWith("/lights/")) v1Ids[id] = v1["/lights/".Length..];
+        }
 
         var result = new List<EntertainmentLight>();
         foreach (var lightId in area.Channels.Select(c => c.LightId).Where(id => id != "").Distinct())
         {
             var name = owner.TryGetValue(lightId, out var dev) && deviceNames.TryGetValue(dev, out var n) ? n : $"Light {result.Count + 1}";
-            result.Add(new EntertainmentLight(lightId, name));
+            result.Add(new EntertainmentLight(lightId, name, v1Ids.GetValueOrDefault(lightId, "")));
         }
         return result;
+    }
+
+    /// <summary>
+    /// Flash a light white a few times with ordinary light commands, then put its previous state back.
+    /// For when the bridge is not streaming (while streaming, the stream overrides light commands).
+    /// Not every diyHue light protocol supports the bridge's own "identify" alert, so this works on all of them.
+    /// </summary>
+    public async Task BlinkLightAsync(string v1Id, int times = 3, CancellationToken ct = default)
+    {
+        string path = $"api/{_appKey}/lights/{v1Id}";
+        var light = await _http.GetFromJsonAsync<JsonObject>(path, ct);
+        var st = light?["state"] as JsonObject ?? throw new InvalidOperationException($"Light {v1Id} not found");
+        bool wasOn = (bool?)st["on"] ?? false;
+        var restore = new JsonObject { ["on"] = wasOn, ["transitiontime"] = 0 };
+        if (wasOn)
+        {
+            if (st["bri"] is { } bri) restore["bri"] = bri.DeepClone();
+            switch ((string?)st["colormode"])
+            {
+                case "ct" when st["ct"] is { } ctv: restore["ct"] = ctv.DeepClone(); break;
+                case "hs" when st["hue"] is { } hue && st["sat"] is { } sat: restore["hue"] = hue.DeepClone(); restore["sat"] = sat.DeepClone(); break;
+                default: if (st["xy"] is JsonArray xy && xy.Count == 2) restore["xy"] = xy.DeepClone(); break;
+            }
+        }
+        try
+        {
+            for (int i = 0; i < times; i++)
+            {
+                await PutStateAsync(path, new JsonObject { ["on"] = true, ["bri"] = 254, ["xy"] = new JsonArray(0.3227, 0.329), ["transitiontime"] = 0 }, ct);
+                await Task.Delay(350, ct);
+                await PutStateAsync(path, new JsonObject { ["on"] = false, ["transitiontime"] = 0 }, ct);
+                await Task.Delay(350, ct);
+            }
+        }
+        finally
+        {
+            await PutStateAsync(path, restore, CancellationToken.None);
+        }
+    }
+
+    private async Task PutStateAsync(string lightPath, JsonObject state, CancellationToken ct)
+    {
+        var resp = await _http.PutAsync($"{lightPath}/state",
+            new StringContent(state.ToJsonString(), System.Text.Encoding.UTF8, "application/json"), ct);
+        resp.EnsureSuccessStatusCode();
     }
 
     public Task StartStreamingAsync(string areaId, CancellationToken ct = default) => PutActionAsync(areaId, "start", ct);

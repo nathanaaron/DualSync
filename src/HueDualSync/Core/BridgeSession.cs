@@ -141,6 +141,9 @@ public sealed class BridgeSession
                 float bri = Math.Clamp(_cfg.Brightness, 0, 100) / 100f;
                 var lights = _channelLights;
                 bool white = _cfg.WhitePreview;
+                var identify = _cfg.Identify;
+                double identifyMs = identify is null ? -1 : Stopwatch.GetElapsedTime(identify.StartTimestamp).TotalMilliseconds;
+                if (identifyMs >= ScreenMapping.IdentifyMs) identify = null;
                 // keep following the picture during a white preview, so letting go returns straight to it
                 for (int i = 0; i < smoothed.Length; i++)
                     smoothed[i] += (target[i] - smoothed[i]) * alpha;
@@ -150,6 +153,7 @@ public sealed class BridgeSession
                     var sat = SaturationTuning.From(_cfg, light);
                     var wb = WhiteBalance.From(_cfg, light);
                     ScreenMapping.ComposeOutput(smoothed.AsSpan(ch, 3), output.AsSpan(ch, 3), sat, wb, bri, white);
+                    if (identify is not null && light == identify.LightId) ScreenMapping.IdentifyFlash(output.AsSpan(ch, 3), identifyMs);
                 }
                 try
                 {
@@ -331,6 +335,13 @@ public static class ColourTemperature
 
 public static class ScreenMapping
 {
+    /// <summary>How long a light flashes when it is picked to adjust.</summary>
+    public const double IdentifyMs = 2400;
+
+    /// <summary>Blink full white / off (300 ms each) for identifying a light, whatever the picture is.</summary>
+    public static void IdentifyFlash(Span<float> rgb, double elapsedMs) =>
+        rgb.Fill(elapsedMs >= 0 && elapsedMs < IdentifyMs && (int)(elapsedMs / 300) % 2 == 0 ? 1f : 0f);
+
     /// <summary>Scale each channel by its white-balance gain, clamped to 0..1.</summary>
     public static void ApplyWhiteBalance(Span<float> rgb, in WhiteBalance wb)
     {

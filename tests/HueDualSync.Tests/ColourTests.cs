@@ -227,3 +227,23 @@ public class PerLightAdjustTests
         Assert.Equal((200, 0, 0), (old.Saturation, old.Temperature, old.Tint));
     }
 }
+
+public class IdentifyTests
+{
+    [Fact]
+    public void Flash_blinks_white_and_off_then_stops()
+    {
+        Span<float> rgb = stackalloc float[3];
+        ScreenMapping.IdentifyFlash(rgb, 0); Assert.Equal(1f, rgb[0]);
+        ScreenMapping.IdentifyFlash(rgb, 450); Assert.Equal(0f, rgb[1]);
+        ScreenMapping.IdentifyFlash(rgb, 650); Assert.Equal(1f, rgb[2]);
+        ScreenMapping.IdentifyFlash(rgb, ScreenMapping.IdentifyMs + 1); Assert.Equal(0f, rgb[0]);
+    }
+
+    [Fact]
+    public void Identify_is_never_saved()
+    {
+        var b = new BridgeSettings { Identify = new IdentifyRequest("lamp", 1) };
+        Assert.DoesNotContain("Identify", System.Text.Json.JsonSerializer.Serialize(b));
+    }
+}

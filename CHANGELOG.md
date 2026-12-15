@@ -3,6 +3,16 @@
 All notable changes to HueDualSync. Versions are numeric (v0.1, v0.2, …); v1.0 will be the first
 stable, complete build. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.9] – 2026-12-15
+
+### Added
+- **Find a light**: picking a light under *Adjust* flashes it white so you can tell which physical light it
+  is; a **Flash** button next to the list flashes it again. While syncing it blinks through the stream
+  (about 2.4 s, the other lights keep syncing); otherwise it blinks 3 times with ordinary light commands
+  and then restores the light's previous state (works with every diyHue light type, unlike the bridge's
+  own identify alert).
+- 2 unit tests (flash pattern, never saved) – 28 in total.
+
 ## [0.8] – 2026-12-15
 
 ### Added
@@ -127,6 +137,7 @@ each selectable on its own. Tested against diyHue.
 - `--cli` mode: `pair`, `list`, `area`, `enable`, `sweep` (test colours), `sync` (headless).
 - Verified on diyHue: 50 fps, 0 dropped frames, lights restored when the stream stops.
 
+[0.9]: https://github.com/nathanaaron/DualSync/compare/v0.8...v0.9
 [0.8]: https://github.com/nathanaaron/DualSync/compare/v0.7...v0.8
 [0.7]: https://github.com/nathanaaron/DualSync/compare/v0.6...v0.7
 [0.6]: https://github.com/nathanaaron/DualSync/compare/v0.5...v0.6
