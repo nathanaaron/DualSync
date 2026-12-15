@@ -4,7 +4,8 @@ namespace HueDualSync.UI;
 
 /// <summary>
 /// Per-bridge colour settings. Changes apply live (the sync engine reads the settings each frame);
-/// Cancel restores the values the dialog was opened with.
+/// Cancel (or closing the window) restores the values it was opened with. It is modeless and not owned by
+/// the main window, so the main window can be minimised while it stays up (e.g. over a playing video).
 /// </summary>
 public sealed class BridgeSettingsDialog : Form
 {
@@ -27,8 +28,11 @@ public sealed class BridgeSettingsDialog : Form
 
         Text = $"{b.Name} – settings";
         FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = MinimizeBox = false;
-        ShowInTaskbar = false;
+        MaximizeBox = false;
+        MinimizeBox = true;
+        ShowInTaskbar = true;
+        TopMost = true;
+        Icon = Theme.AppIcon(new Size(Theme.Em(this, 2), Theme.Em(this, 2)));
         StartPosition = FormStartPosition.CenterParent;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
@@ -61,12 +65,16 @@ public sealed class BridgeSettingsDialog : Form
         var reset = Theme.Button("Reset all to 100%");
         var ok = Theme.Button("OK");
         var cancel = Theme.Button("Cancel");
-        ok.DialogResult = DialogResult.OK;
-        cancel.DialogResult = DialogResult.Cancel;
+        // modeless: buttons close the window themselves (DialogResult alone only closes modal dialogs)
+        ok.Click += (_, _) => { DialogResult = DialogResult.OK; Close(); };
+        cancel.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
         AcceptButton = ok;
         CancelButton = cancel;
+        var onTop = new CheckBox { Text = "Keep on top", AutoSize = true, Checked = true, Margin = new Padding(3, 10, 3, 0) };
+        onTop.CheckedChanged += (_, _) => TopMost = onTop.Checked;
         var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 10, 0, 0) };
         buttons.Controls.AddRange([reset, new Label { Width = Theme.Em(this, 8) }, ok, cancel]);
+        stack.Controls.Add(onTop);
         stack.Controls.Add(buttons);
         Controls.Add(stack);
 

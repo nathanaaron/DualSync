@@ -30,6 +30,14 @@ public static class Theme
     public static Color Error => IsDark ? Color.FromArgb(240, 110, 110) : Color.Firebrick;
     public static Color Muted => SystemColors.GrayText;
 
+    /// <summary>Load the embedded app icon at a given size (the .ico holds 16–256 px frames).</summary>
+    public static Icon AppIcon(Size size)
+    {
+        using var stream = typeof(Theme).Assembly.GetManifestResourceStream("HueDualSync.app.ico")
+                           ?? throw new InvalidOperationException("App icon resource missing");
+        return new Icon(stream, size);
+    }
+
     /// <summary>A length in units of the control's text height, so layouts follow display scaling.</summary>
     public static int Em(Control c, double n) => (int)Math.Round(c.Font.Height * n);
 

@@ -30,8 +30,8 @@ public sealed class MainForm : Form
         ClientSize = new Size(Theme.Em(this, 54), Theme.Em(this, 32));
         MinimumSize = new Size(Theme.Em(this, 48), Theme.Em(this, 28));
         StartPosition = FormStartPosition.CenterScreen;
-        Icon = AppIcon(new Size(Theme.Em(this, 2), Theme.Em(this, 2)));
-        _tray.Icon = AppIcon(SystemInformation.SmallIconSize);
+        Icon = Theme.AppIcon(new Size(Theme.Em(this, 2), Theme.Em(this, 2)));
+        _tray.Icon = Theme.AppIcon(SystemInformation.SmallIconSize);
 
         BuildLayout();
         BuildTray();
@@ -156,6 +156,7 @@ public sealed class MainForm : Form
             await _engine.StopBridgeAsync(x);
             _settings.Bridges.Remove(x);
             Save();
+            p.CloseSettings();
             _bridges.Controls.Remove(p);
             p.Dispose();
         };
@@ -286,11 +287,4 @@ public sealed class MainForm : Form
 
     private static Label Caption(string t) => new() { Text = t, AutoSize = true, Margin = new Padding(10, 10, 3, 0) };
 
-    /// <summary>Load the embedded app icon at a given size (the .ico holds 16–256 px frames).</summary>
-    private static Icon AppIcon(Size size)
-    {
-        using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("HueDualSync.app.ico")
-                           ?? throw new InvalidOperationException("App icon resource missing");
-        return new Icon(stream, size);
-    }
 }

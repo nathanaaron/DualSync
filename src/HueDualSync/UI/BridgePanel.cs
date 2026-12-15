@@ -76,13 +76,38 @@ public sealed class BridgePanel : UserControl
         };
         _refresh.Click += async (_, _) => await LoadAreasAsync();
         _remove.Click += (_, _) => RemoveRequested?.Invoke(_b);
-        _settings.Click += (_, _) =>
-        {
-            using var dlg = new BridgeSettingsDialog(_b);
-            if (dlg.ShowDialog(FindForm()) == DialogResult.OK) SettingsChanged?.Invoke(_b);   // saves
-        };
+        _settings.Click += (_, _) => OpenSettings();
         Load += async (_, _) => await LoadAreasAsync();
     }
+
+    private BridgeSettingsDialog? _settingsWindow;
+
+    /// <summary>Open (or bring back) this bridge's settings window without blocking the main window.</summary>
+    private void OpenSettings()
+    {
+        if (_settingsWindow is { IsDisposed: false })
+        {
+            if (_settingsWindow.WindowState == FormWindowState.Minimized) _settingsWindow.WindowState = FormWindowState.Normal;
+            _settingsWindow.Activate();
+            return;
+        }
+        var w = new BridgeSettingsDialog(_b);
+        if (FindForm() is { } main) w.Location = new Point(main.Left + Theme.Em(this, 4), main.Top + Theme.Em(this, 4));
+        w.StartPosition = FormStartPosition.Manual;
+        w.FormClosed += (_, _) =>
+        {
+            // Save either way: the window has already reverted on Cancel, and the file may hold
+            // in-progress values if another setting was saved while it was open.
+            SettingsChanged?.Invoke(_b);
+            _settingsWindow = null;
+            w.Dispose();
+        };
+        _settingsWindow = w;
+        w.Show();
+    }
+
+    /// <summary>Close this bridge's settings window, reverting unsaved changes (used when the bridge is removed).</summary>
+    public void CloseSettings() => _settingsWindow?.Close();
 
     public async Task LoadAreasAsync()
     {
