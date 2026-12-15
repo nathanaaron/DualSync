@@ -50,7 +50,7 @@ internal static class Cli
                 "list" => List().GetAwaiter().GetResult(),
                 "area" when a.Length >= 3 => SetArea(a[1], a[2]),
                 "enable" when a.Length >= 3 => SetEnabled(a[1], a[2] == "on"),
-                "saturation" when a.Length >= 3 => SetSaturation(a[1], int.Parse(a[2])),
+                "saturation" when a.Length >= 3 => SetSaturation(a[1], a.Skip(2).Select(int.Parse).ToArray()),
                 "sweep" => Sweep(a.Length > 1 ? int.Parse(a[1]) : 10).GetAwaiter().GetResult(),
                 "sync" => Sync(a.Length > 1 ? int.Parse(a[1]) : 15).GetAwaiter().GetResult(),
                 _ => Usage()
@@ -71,7 +71,7 @@ internal static class Cli
               list                   show paired bridges and their entertainment areas
               area <bridge> <areaId> choose the entertainment area (bridge = name, ip or id)
               enable <bridge> on|off select / deselect a bridge
-              saturation <bridge> <0-200>  colour saturation in percent (100 = as captured)
+              saturation <bridge> <overall 0-300> [red green blue 0-200]  saturation in percent (100 = as captured)
               sweep [seconds]        stream a test colour sweep to the enabled bridges
               sync [seconds]         run screen sync headless for a while
             """);
@@ -130,11 +130,19 @@ internal static class Cli
         return 0;
     }
 
-    private static int SetSaturation(string key, int percent)
+    private static int SetSaturation(string key, int[] percent)
     {
         var s = AppSettings.Load();
-        Find(s, key).Saturation = Math.Clamp(percent, 0, 200);
+        var b = Find(s, key);
+        b.Saturation = Math.Clamp(percent[0], 0, BridgeSettings.MaxSaturation);
+        if (percent.Length >= 4)
+        {
+            b.SaturationRed = Math.Clamp(percent[1], 0, BridgeSettings.MaxColourSaturation);
+            b.SaturationGreen = Math.Clamp(percent[2], 0, BridgeSettings.MaxColourSaturation);
+            b.SaturationBlue = Math.Clamp(percent[3], 0, BridgeSettings.MaxColourSaturation);
+        }
         s.Save();
+        Console.WriteLine($"{b.Name}: overall {b.Saturation}%, red {b.SaturationRed}%, green {b.SaturationGreen}%, blue {b.SaturationBlue}%");
         return 0;
     }
 

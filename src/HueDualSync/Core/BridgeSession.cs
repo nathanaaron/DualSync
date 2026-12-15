@@ -137,7 +137,7 @@ public sealed class BridgeSession
             {
                 float alpha = ScreenMapping.SmoothingAlpha(_intensity());
                 float bri = Math.Clamp(_cfg.Brightness, 0, 100) / 100f;
-                float sat = Math.Clamp(_cfg.Saturation, 0, 200) / 100f;
+                var sat = SaturationTuning.From(_cfg);
                 for (int i = 0; i < smoothed.Length; i++)
                     smoothed[i] += (target[i] - smoothed[i]) * alpha;
                 for (int ch = 0; ch < smoothed.Length; ch += 3)
@@ -243,6 +243,16 @@ public sealed class BridgeSession
     };
 }
 
+/// <summary>Saturation factors (1 = unchanged) read from a bridge's settings.</summary>
+public readonly record struct SaturationTuning(float Overall, float Red, float Green, float Blue)
+{
+    public static SaturationTuning From(BridgeSettings b) => new(
+        Math.Clamp(b.Saturation, 0, BridgeSettings.MaxSaturation) / 100f,
+        Math.Clamp(b.SaturationRed, 0, BridgeSettings.MaxColourSaturation) / 100f,
+        Math.Clamp(b.SaturationGreen, 0, BridgeSettings.MaxColourSaturation) / 100f,
+        Math.Clamp(b.SaturationBlue, 0, BridgeSettings.MaxColourSaturation) / 100f);
+}
+
 public static class ScreenMapping
 {
     /// <summary>
@@ -271,6 +281,29 @@ public static class ScreenMapping
         for (int i = 0; i < 3; i++)
             rgb[i] = Math.Clamp(luma + (rgb[i] - luma) * factor, 0f, 1f);
     }
+
+    /// <summary>
+    /// Saturation factor for one colour: the overall factor times the per-colour factor, where the
+    /// per-colour factor is interpolated by hue between red (0°), green (120°) and blue (240°).
+    /// </summary>
+    public static float SaturationFactor(ReadOnlySpan<float> rgb, in SaturationTuning t)
+    {
+        if (t.Red == t.Green && t.Green == t.Blue) return t.Overall * t.Red;
+        float r = rgb[0], g = rgb[1], b = rgb[2];
+        float max = MathF.Max(r, MathF.Max(g, b)), min = MathF.Min(r, MathF.Min(g, b)), chroma = max - min;
+        if (chroma < 1e-4f) return t.Overall;   // grey: saturation has no effect anyway
+        float h = max == r ? (g - b) / chroma : max == g ? 2 + (b - r) / chroma : 4 + (r - g) / chroma;
+        h = (h * 60 + 360) % 360;
+        float perColour = h < 120 ? Lerp(t.Red, t.Green, h / 120)
+                        : h < 240 ? Lerp(t.Green, t.Blue, (h - 120) / 120)
+                        : Lerp(t.Blue, t.Red, (h - 240) / 120);
+        return t.Overall * perColour;
+
+        static float Lerp(float a, float c, float x) => a + (c - a) * x;
+    }
+
+    /// <summary>Apply overall + per-colour saturation to one colour in place.</summary>
+    public static void ApplySaturation(Span<float> rgb, in SaturationTuning t) => ApplySaturation(rgb, SaturationFactor(rgb, t));
 
     /// <summary>Per-send (50 Hz) exponential smoothing factor.</summary>
     public static float SmoothingAlpha(Intensity i) => i switch

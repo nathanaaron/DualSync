@@ -62,7 +62,7 @@ public sealed class BridgePanel : UserControl
         new ToolTip().SetToolTip(_enabled, "Include this bridge when syncing (can be toggled while syncing)");
         new ToolTip().SetToolTip(_delay, "Delay this bridge's lights to line them up with the other bridge");
         new ToolTip().SetToolTip(_refresh, "Reload entertainment areas from the bridge");
-        new ToolTip().SetToolTip(_settings, "Colour settings for this bridge (saturation)");
+        new ToolTip().SetToolTip(_settings, "Colour settings for this bridge (overall and per-colour saturation)");
 
         _enabled.CheckedChanged += (_, _) => { _b.Enabled = _enabled.Checked; BridgeEnabledChanged?.Invoke(_b); };
         _bri.ValueChanged += (_, _) => { _b.Brightness = _bri.Value; _briValue.Text = $"{_bri.Value}%"; SettingsChanged?.Invoke(_b); };

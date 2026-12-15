@@ -29,7 +29,14 @@ public sealed class BridgeSettings
     public string EntertainmentAreaName { get; set; } = "";
     public int Brightness { get; set; } = 100;   // percent
     public int DelayMs { get; set; } = 0;        // extra delay to line bridges up
-    public int Saturation { get; set; } = 100;   // percent: 0 = greyscale, 100 = as captured, 200 = twice as vivid
+    public int Saturation { get; set; } = 100;   // percent: 0 = greyscale, 100 = as captured, up to 300
+    // Per-colour fine tuning, multiplied on top of Saturation; blended by hue between the primaries
+    public int SaturationRed { get; set; } = 100;
+    public int SaturationGreen { get; set; } = 100;
+    public int SaturationBlue { get; set; } = 100;
+
+    public const int MaxSaturation = 300;
+    public const int MaxColourSaturation = 200;
 
     [JsonIgnore]
     public string ClientKey
