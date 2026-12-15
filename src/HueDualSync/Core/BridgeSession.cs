@@ -14,6 +14,7 @@ public sealed class BridgeSession
 
     private readonly BridgeSettings _cfg;
     private readonly Func<Intensity> _intensity;
+    private readonly Func<int> _master;
     private readonly object _gate = new();
     private readonly Queue<(long Ticks, float[] Rgb)> _history = new();
     private float[] _latest = [];
@@ -32,10 +33,11 @@ public sealed class BridgeSession
     public EntertainmentArea? Area => _area;
     public event Action<BridgeSession>? Changed;
 
-    public BridgeSession(BridgeSettings cfg, Func<Intensity> intensity)
+    public BridgeSession(BridgeSettings cfg, Func<Intensity> intensity, Func<int>? masterBrightness = null)
     {
         _cfg = cfg;
         _intensity = intensity;
+        _master = masterBrightness ?? (() => 100);
     }
 
     public async Task StartAsync()
@@ -138,7 +140,7 @@ public sealed class BridgeSession
             if (target != null && target.Length == smoothed.Length)
             {
                 float alpha = ScreenMapping.SmoothingAlpha(_intensity());
-                float bri = Math.Clamp(_cfg.Brightness, 0, 100) / 100f;
+                float bri = ScreenMapping.CombinedBrightness(_master(), _cfg.Brightness);
                 var lights = _channelLights;
                 bool white = _cfg.WhitePreview;
                 var identify = _cfg.Identify;
@@ -335,6 +337,10 @@ public static class ColourTemperature
 
 public static class ScreenMapping
 {
+    /// <summary>Master brightness × the bridge's own, both in percent → 0..1.</summary>
+    public static float CombinedBrightness(int masterPercent, int bridgePercent) =>
+        Math.Clamp(masterPercent, 0, 100) / 100f * (Math.Clamp(bridgePercent, 0, 100) / 100f);
+
     /// <summary>How long a light flashes when it is picked to adjust.</summary>
     public const double IdentifyMs = 2400;
 

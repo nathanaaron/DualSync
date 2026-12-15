@@ -45,7 +45,7 @@ public sealed class SyncEngine : IDisposable
     {
         if (!IsRunning) return;
         await StopBridgeAsync(b);
-        var session = new BridgeSession(b, () => _settings.Intensity);
+        var session = new BridgeSession(b, () => _settings.Intensity, () => _settings.MasterBrightness);
         session.Changed += s => SessionChanged?.Invoke(s);
         lock (_gate) _sessions[b.Id] = session;
         await session.StartAsync();

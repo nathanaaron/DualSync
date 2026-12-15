@@ -132,6 +132,12 @@ public sealed class AppSettings
     public Intensity Intensity { get; set; } = Intensity.Moderate;
     public bool StartMinimized { get; set; }
     public AppTheme Theme { get; set; } = AppTheme.Dark;
+    /// <summary>Master brightness in percent, multiplied with each bridge's own brightness.</summary>
+    public int MasterBrightness { get; set; } = 100;
+    /// <summary>Start syncing when Windows turns the display back on.</summary>
+    public bool StartWhenDisplayOn { get; set; }
+    /// <summary>Stop syncing when Windows turns the display off.</summary>
+    public bool StopWhenDisplayOff { get; set; }
 
     public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HueDualSync");
     private static string FilePath => Path.Combine(Folder, "settings.json");

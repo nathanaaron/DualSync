@@ -19,6 +19,13 @@ public sealed class MainForm : Form
     private readonly NotifyIcon _tray = new() { Text = "HueDualSync" };
     private readonly ToolStripMenuItem _trayStartStop = new("Start sync");
     private readonly System.Windows.Forms.Timer _uiTimer = new() { Interval = 1000 };
+    private readonly TrackBar _master = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, SmallChange = 5, LargeChange = 10, AutoSize = false };
+    private readonly Label _masterValue = new() { AutoSize = true, Margin = new Padding(3, 14, 3, 0) };
+    private readonly System.Windows.Forms.Timer _saveSoon = new() { Interval = 600 };
+    private readonly CheckBox _startOnDisplay = new() { Text = "Start sync when the display turns on", AutoSize = true, Margin = new Padding(3, 6, 12, 3) };
+    private readonly CheckBox _stopOnDisplay = new() { Text = "Stop sync when the display turns off", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+    private readonly DisplayStateTracker _displayState = new();
+    private IntPtr _displayNotify;
 
     public MainForm(AppSettings settings, bool startHidden)
     {
@@ -60,6 +67,20 @@ public sealed class MainForm : Form
             if (_engine.IsRunning) { await _engine.StopAsync(); await _engine.StartAsync(); }
         };
 
+        _master.Value = Math.Clamp(_settings.MasterBrightness, 0, 100);
+        _masterValue.Text = $"{_master.Value}%";
+        _master.ValueChanged += (_, _) =>
+        {
+            _settings.MasterBrightness = _master.Value;   // read live by the senders
+            _masterValue.Text = $"{_master.Value}%";
+            _saveSoon.Stop(); _saveSoon.Start();
+        };
+        _saveSoon.Tick += (_, _) => { _saveSoon.Stop(); Save(); };
+        _startOnDisplay.Checked = _settings.StartWhenDisplayOn;
+        _stopOnDisplay.Checked = _settings.StopWhenDisplayOff;
+        _startOnDisplay.CheckedChanged += (_, _) => { _settings.StartWhenDisplayOn = _startOnDisplay.Checked; Save(); };
+        _stopOnDisplay.CheckedChanged += (_, _) => { _settings.StopWhenDisplayOff = _stopOnDisplay.Checked; Save(); };
+
         Theme.FitCombo(_display, 12);
         Theme.FitCombo(_intensity);
         Theme.FitCombo(_theme);
@@ -76,17 +97,27 @@ public sealed class MainForm : Form
     private void BuildLayout()
     {
         var header = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-        header.Controls.AddRange([_startStop, _summary]);
+        _master.Width = Theme.Em(this, 14);
+        _master.Height = Theme.Em(this, 2.2);
+        _master.Margin = new Padding(0, 8, 0, 0);
+        var brightnessCaption = Caption("Brightness");
+        brightnessCaption.Margin = new Padding(18, 14, 3, 0);
+        header.Controls.AddRange([_startStop, brightnessCaption, _master, _masterValue, _summary]);
+        new ToolTip().SetToolTip(_master, "Brightness for all bridges, on top of each bridge's own brightness");
 
         var options = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
         options.Controls.AddRange([Caption("Capture"), _display, Caption("Intensity"), _intensity, Caption("Theme"), _theme]);
+
+        var display = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
+        display.Controls.AddRange([_startOnDisplay, _stopOnDisplay]);
 
         var addBridge = Theme.Button("Add bridge…");
         addBridge.Click += (_, _) => AddBridge();
         var bridgesHeader = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0, 8, 0, 0) };
         bridgesHeader.Controls.AddRange([new Label { Text = "Bridges", AutoSize = true, Font = new Font(Font.FontFamily, 10f, FontStyle.Bold), Margin = new Padding(3, 11, 10, 0) }, addBridge]);
 
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(10) };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(10) };
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -94,9 +125,10 @@ public sealed class MainForm : Form
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 30));
         grid.Controls.Add(header, 0, 0);
         grid.Controls.Add(options, 0, 1);
-        grid.Controls.Add(bridgesHeader, 0, 2);
-        grid.Controls.Add(_bridges, 0, 3);
-        grid.Controls.Add(_log, 0, 4);
+        grid.Controls.Add(display, 0, 2);
+        grid.Controls.Add(bridgesHeader, 0, 3);
+        grid.Controls.Add(_bridges, 0, 4);
+        grid.Controls.Add(_log, 0, 5);
         Controls.Add(grid);
     }
 
@@ -238,6 +270,51 @@ public sealed class MainForm : Form
     {
         try { _settings.Save(); }
         catch (Exception ex) { Log.Write($"Could not save settings: {ex.Message}"); }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        _displayNotify = DisplayPower.Register(Handle);
+        if (_displayNotify == IntPtr.Zero) Log.Write("Could not watch the display power state");
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        DisplayPower.Unregister(_displayNotify);
+        _displayNotify = IntPtr.Zero;
+        base.OnHandleDestroyed(e);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (DisplayPower.Parse(ref m) is { } state) OnDisplayState(state);
+        base.WndProc(ref m);
+    }
+
+    private async void OnDisplayState(DisplayState state)
+    {
+        bool first = _displayState.Current is null;
+        var action = _displayState.Update(state, _settings.StartWhenDisplayOn, _settings.StopWhenDisplayOff);
+        Log.Write(first ? $"Display is {state.ToString().ToLowerInvariant()}" : $"Display turned {state.ToString().ToLowerInvariant()}");
+        try
+        {
+            switch (action)
+            {
+                case DisplayAction.StartSync when !_engine.IsRunning && _settings.Bridges.Any(b => b.Enabled && b.IsPaired):
+                    await Task.Delay(2000);   // after waking from sleep, give the network a moment
+                    if (_engine.IsRunning || _displayState.Current == DisplayState.Off) return;
+                    Log.Write("Starting sync (display turned on)");
+                    await _engine.StartAsync();
+                    break;
+                case DisplayAction.StopSync when _engine.IsRunning:
+                    Log.Write("Stopping sync (display turned off)");
+                    await _engine.StopAsync();
+                    break;
+            }
+        }
+        catch (Exception ex) { Log.Write($"Sync error: {ex.Message}"); }
+        finally { RefreshStatus(); }
     }
 
     protected override void SetVisibleCore(bool value)

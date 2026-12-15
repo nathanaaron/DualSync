@@ -247,3 +247,45 @@ public class IdentifyTests
         Assert.DoesNotContain("Identify", System.Text.Json.JsonSerializer.Serialize(b));
     }
 }
+
+public class MasterBrightnessAndDisplayTests
+{
+    [Fact]
+    public void Master_brightness_multiplies_the_bridge_brightness()
+    {
+        Assert.Equal(0.4f, ScreenMapping.CombinedBrightness(50, 80), 4);
+        Assert.Equal(1f, ScreenMapping.CombinedBrightness(100, 100), 4);
+        Assert.Equal(1f, ScreenMapping.CombinedBrightness(150, 120), 4);   // clamped
+        Assert.Equal(0f, ScreenMapping.CombinedBrightness(0, 100), 4);
+    }
+
+    [Fact]
+    public void Initial_display_state_does_nothing()
+    {
+        var t = new DisplayStateTracker();
+        Assert.Equal(DisplayAction.None, t.Update(DisplayState.On, true, true));
+    }
+
+    [Fact]
+    public void Display_on_after_off_starts_only_when_enabled()
+    {
+        var t = new DisplayStateTracker();
+        t.Update(DisplayState.On, true, false);
+        Assert.Equal(DisplayAction.None, t.Update(DisplayState.Off, true, false));       // stop not enabled
+        Assert.Equal(DisplayAction.StartSync, t.Update(DisplayState.On, true, false));
+        t.Update(DisplayState.Off, false, false);
+        Assert.Equal(DisplayAction.None, t.Update(DisplayState.On, false, false));
+    }
+
+    [Fact]
+    public void Dimming_does_not_start_but_off_after_dim_stops()
+    {
+        var t = new DisplayStateTracker();
+        t.Update(DisplayState.On, true, true);
+        Assert.Equal(DisplayAction.None, t.Update(DisplayState.Dimmed, true, true));
+        Assert.Equal(DisplayAction.None, t.Update(DisplayState.On, true, true));        // dim → on is not "turned on"
+        t.Update(DisplayState.Dimmed, true, true);
+        Assert.Equal(DisplayAction.StopSync, t.Update(DisplayState.Off, true, true));
+        Assert.Equal(DisplayAction.None, t.Update(DisplayState.Off, true, true));       // repeats ignored
+    }
+}

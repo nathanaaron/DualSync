@@ -3,11 +3,11 @@
 Planned changes and known bugs. Move items to `CHANGELOG.md` when they ship.
 
 ## Next up
-- [ ] **Genuine Hue bridge**: pair, test streaming alongside diyHue, tune the per-bridge delay so both
-      bridges line up. Needs the bridge's IP and someone to press its link button.
+- [ ] Tune the per-bridge delay so the genuine bridge and diyHue line up (both stream fine together).
+- [ ] Start with Windows, so *Start sync when the display turns on* also works after a reboot.
 
 ## Features
-- [ ] Start with Windows (optional), and optionally start syncing on launch.
+- [ ] Optionally start syncing on launch.
 - [ ] Global hotkey to start/stop sync.
 - [ ] Find bridges automatically (mDNS / Hue discovery) instead of typing the IP.
 - [ ] Follow a bridge whose IP changes (look it up again by bridge id instead of needing a re-pair).

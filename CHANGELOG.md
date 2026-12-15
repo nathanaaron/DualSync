@@ -3,6 +3,20 @@
 All notable changes to HueDualSync. Versions are numeric (v0.1, v0.2, …); v1.0 will be the first
 stable, complete build. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.10] – 2026-12-15
+
+### Added
+- **Master brightness** slider on the main window, next to Start sync: dims every bridge at once,
+  multiplied with each bridge's own brightness. Applies live and is saved.
+- **Start sync when the display turns on** and **Stop sync when the display turns off** (both off by
+  default), using Windows' display power notifications. Only real changes act – not the display state
+  when the app starts – and dimming doesn't count as turning on. After the display turns on, sync starts
+  after 2 s so the network is back after waking from sleep. Display changes are logged.
+- 4 unit tests (master brightness, display on/off decisions) – 32 in total.
+
+### Notes
+- The genuine Hue bridge has been paired and tested, streaming alongside diyHue.
+
 ## [0.9] – 2026-12-15
 
 ### Added
@@ -137,6 +151,7 @@ each selectable on its own. Tested against diyHue.
 - `--cli` mode: `pair`, `list`, `area`, `enable`, `sweep` (test colours), `sync` (headless).
 - Verified on diyHue: 50 fps, 0 dropped frames, lights restored when the stream stops.
 
+[0.10]: https://github.com/nathanaaron/DualSync/compare/v0.9...v0.10
 [0.9]: https://github.com/nathanaaron/DualSync/compare/v0.8...v0.9
 [0.8]: https://github.com/nathanaaron/DualSync/compare/v0.7...v0.8
 [0.7]: https://github.com/nathanaaron/DualSync/compare/v0.6...v0.7
