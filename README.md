@@ -12,8 +12,12 @@ single Windows app — like running two copies of the Hue Sync app.
 * **Start sync / Stop sync** — or from the tray icon menu. Closing the window keeps it running in the tray; use *Exit* in the tray menu to quit.
 * **Bridges** — tick a bridge to include it, untick to leave it out. This works while syncing too.
 * **Brightness** next to Start sync dims all bridges at once (multiplied with each bridge's own brightness).
-* **Start sync when the display turns on** / **Stop sync when the display turns off** follow Windows turning the
-  screen on and off (e.g. display sleep). Only real changes count, not the state when the app starts.
+* **Lights** switch (next to Start sync, also in the tray menu) turns the selected bridges' entertainment-area lights
+  on (to their last colour and brightness) or off, without syncing. Turning them off while syncing stops sync first,
+  since the stream overrides on/off.
+* **Options…** – app-wide options, separate from each bridge's settings. *Display*: when Windows turns the screen on,
+  **turn the lights on** and/or **start sync**; when it turns the screen off (e.g. display sleep), **turn the lights
+  off** and/or **stop sync**. Only real changes count, not the state when the app starts.
 * Per bridge: **Area** (entertainment area), **Brightness**, **Delay ms** (to line up a slower bridge).
 * Per bridge **Settings…**, for **All lights** or for **one light** on top of those (pick under *Adjust*):
   * **Saturation**: overall 0–300 % (100 % = as captured) plus per-colour **Red / Green / Blue** 0–200 %

@@ -15,7 +15,8 @@ public sealed record EntertainmentLight(string Id, string Name, string V1Id = ""
 {
     public override string ToString() => Name;
 }
-public sealed record EntertainmentArea(string Id, string Name, string Status, IReadOnlyList<EntertainmentChannel> Channels)
+/// <param name="V1GroupId">The area's group number in the v1 API ("/groups/N"), used to switch its lights on/off.</param>
+public sealed record EntertainmentArea(string Id, string Name, string Status, IReadOnlyList<EntertainmentChannel> Channels, string V1GroupId = "")
 {
     public override string ToString() => $"{Name} ({Channels.Count} ch)";
 }
@@ -118,7 +119,8 @@ public sealed class HueBridgeClient : IDisposable
                 (string?)a["id"] ?? "",
                 (string?)a["metadata"]?["name"] ?? (string?)a["name"] ?? "Entertainment area",
                 (string?)a["status"] ?? "",
-                channels));
+                channels,
+                (string?)a["id_v1"] is { } g && g.StartsWith("/groups/") ? g["/groups/".Length..] : ""));
         }
         return list;
     }
@@ -185,6 +187,25 @@ public sealed class HueBridgeClient : IDisposable
         {
             await PutStateAsync(path, restore, CancellationToken.None);
         }
+    }
+
+    /// <summary>Switch all lights of an area on (to their last colour/brightness) or off.</summary>
+    public async Task SetAreaOnAsync(EntertainmentArea area, bool on, CancellationToken ct = default)
+    {
+        if (area.V1GroupId == "") throw new InvalidOperationException($"'{area.Name}' has no group id");
+        var resp = await _http.PutAsync($"api/{_appKey}/groups/{area.V1GroupId}/action",
+            new StringContent(new JsonObject { ["on"] = on }.ToJsonString(), System.Text.Encoding.UTF8, "application/json"), ct);
+        resp.EnsureSuccessStatusCode();
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (body.Contains("\"error\"")) throw new InvalidOperationException($"Bridge error: {Trim(body)}");
+    }
+
+    /// <summary>Whether any light of an area is on.</summary>
+    public async Task<bool> IsAreaOnAsync(EntertainmentArea area, CancellationToken ct = default)
+    {
+        if (area.V1GroupId == "") throw new InvalidOperationException($"'{area.Name}' has no group id");
+        var g = await _http.GetFromJsonAsync<JsonObject>($"api/{_appKey}/groups/{area.V1GroupId}", ct);
+        return (bool?)g?["state"]?["any_on"] ?? false;
     }
 
     private async Task PutStateAsync(string lightPath, JsonObject state, CancellationToken ct)

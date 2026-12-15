@@ -3,6 +3,21 @@
 All notable changes to HueDualSync. Versions are numeric (v0.1, v0.2, …); v1.0 will be the first
 stable, complete build. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.11] – 2026-12-15
+
+### Added
+- **Lights switch** on the main window (and *Turn lights on/off* in the tray menu): switches the selected
+  bridges' entertainment-area lights on – to their last colour and brightness – or off, separate from
+  sync. Turning off while syncing stops sync first (the stream overrides on/off). The switch follows the
+  real state (checked every 20 s while not syncing, so changes from other apps show up).
+- Display options to **turn the lights on** when the display turns on and **turn them off** when it
+  turns off (stopping sync first), alongside the existing start/stop sync options.
+- **Options…** window on the main window for app-wide options; the display options moved there.
+
+### Changed
+- Display handling split into detecting real changes and deciding what to do from the options;
+  tests updated – 33 in total.
+
 ## [0.10] – 2026-12-15
 
 ### Added
@@ -151,6 +166,7 @@ each selectable on its own. Tested against diyHue.
 - `--cli` mode: `pair`, `list`, `area`, `enable`, `sweep` (test colours), `sync` (headless).
 - Verified on diyHue: 50 fps, 0 dropped frames, lights restored when the stream stops.
 
+[0.11]: https://github.com/nathanaaron/DualSync/compare/v0.10...v0.11
 [0.10]: https://github.com/nathanaaron/DualSync/compare/v0.9...v0.10
 [0.9]: https://github.com/nathanaaron/DualSync/compare/v0.8...v0.9
 [0.8]: https://github.com/nathanaaron/DualSync/compare/v0.7...v0.8

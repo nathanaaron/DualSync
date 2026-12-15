@@ -138,6 +138,10 @@ public sealed class AppSettings
     public bool StartWhenDisplayOn { get; set; }
     /// <summary>Stop syncing when Windows turns the display off.</summary>
     public bool StopWhenDisplayOff { get; set; }
+    /// <summary>Switch the selected bridges' lights on (without syncing) when the display turns on.</summary>
+    public bool LightsOnWhenDisplayOn { get; set; }
+    /// <summary>Switch the selected bridges' lights off when the display turns off (stops sync first).</summary>
+    public bool LightsOffWhenDisplayOff { get; set; }
 
     public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HueDualSync");
     private static string FilePath => Path.Combine(Folder, "settings.json");

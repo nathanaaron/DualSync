@@ -4,25 +4,47 @@ namespace HueDualSync.Core;
 
 public enum DisplayState { Off = 0, On = 1, Dimmed = 2 }
 
-public enum DisplayAction { None, StartSync, StopSync }
+public enum DisplayChange { None, TurnedOn, TurnedOff }
 
 /// <summary>
-/// Decides what to do when Windows reports a display power change. Only real changes count: the state
-/// Windows reports right after registering (i.e. at app start) is just remembered.
+/// Turns Windows' display power reports into real changes: the state reported right after registering
+/// (i.e. at app start) is only remembered, repeats are ignored, and dimmed → on is not "turned on".
 /// </summary>
 public sealed class DisplayStateTracker
 {
     private DisplayState? _last;
     public DisplayState? Current => _last;
 
-    public DisplayAction Update(DisplayState state, bool startWhenOn, bool stopWhenOff)
+    public DisplayChange Update(DisplayState state)
     {
         var prev = _last;
         _last = state;
-        if (prev is null || prev == state) return DisplayAction.None;
-        if (state == DisplayState.On && prev == DisplayState.Off && startWhenOn) return DisplayAction.StartSync;
-        if (state == DisplayState.Off && stopWhenOff) return DisplayAction.StopSync;
-        return DisplayAction.None;
+        if (prev is null || prev == state) return DisplayChange.None;
+        if (state == DisplayState.On && prev == DisplayState.Off) return DisplayChange.TurnedOn;
+        if (state == DisplayState.Off) return DisplayChange.TurnedOff;
+        return DisplayChange.None;
+    }
+}
+
+/// <summary>What to do for a display change, from the user's options.</summary>
+/// <param name="Lights">Switch the lights on (true) or off (false), or leave them (null).</param>
+public readonly record struct DisplayPlan(bool StartSync, bool StopSync, bool? Lights)
+{
+    public static DisplayPlan For(DisplayChange change, AppSettings o, bool syncing)
+    {
+        switch (change)
+        {
+            case DisplayChange.TurnedOn:
+                bool start = o.StartWhenDisplayOn && !syncing;
+                // syncing switches the lights on by itself
+                return new(start, false, o.LightsOnWhenDisplayOn && !start && !syncing ? true : null);
+            case DisplayChange.TurnedOff:
+                // lights can't be switched off while streaming (the stream overrides it), so stop first
+                bool stop = syncing && (o.StopWhenDisplayOff || o.LightsOffWhenDisplayOff);
+                return new(false, stop, o.LightsOffWhenDisplayOff ? false : null);
+            default:
+                return default;
+        }
     }
 }
 

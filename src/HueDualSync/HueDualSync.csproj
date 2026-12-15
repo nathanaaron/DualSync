@@ -6,8 +6,8 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.10.0</Version>
-    <InformationalVersion>0.10</InformationalVersion>
+    <Version>0.11.0</Version>
+    <InformationalVersion>0.11</InformationalVersion>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>

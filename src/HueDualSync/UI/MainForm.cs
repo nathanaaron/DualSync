@@ -22,8 +22,10 @@ public sealed class MainForm : Form
     private readonly TrackBar _master = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, SmallChange = 5, LargeChange = 10, AutoSize = false };
     private readonly Label _masterValue = new() { AutoSize = true, Margin = new Padding(3, 14, 3, 0) };
     private readonly System.Windows.Forms.Timer _saveSoon = new() { Interval = 600 };
-    private readonly CheckBox _startOnDisplay = new() { Text = "Start sync when the display turns on", AutoSize = true, Margin = new Padding(3, 6, 12, 3) };
-    private readonly CheckBox _stopOnDisplay = new() { Text = "Stop sync when the display turns off", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+    private readonly ToggleSwitch _lights = new() { Margin = new Padding(3, 13, 3, 0) };
+    private readonly ToolStripMenuItem _trayLights = new("Turn lights off");
+    private readonly System.Windows.Forms.Timer _lightsPoll = new() { Interval = 20_000 };
+    private bool _lightsBusy;
     private readonly DisplayStateTracker _displayState = new();
     private IntPtr _displayNotify;
 
@@ -76,10 +78,10 @@ public sealed class MainForm : Form
             _saveSoon.Stop(); _saveSoon.Start();
         };
         _saveSoon.Tick += (_, _) => { _saveSoon.Stop(); Save(); };
-        _startOnDisplay.Checked = _settings.StartWhenDisplayOn;
-        _stopOnDisplay.Checked = _settings.StopWhenDisplayOff;
-        _startOnDisplay.CheckedChanged += (_, _) => { _settings.StartWhenDisplayOn = _startOnDisplay.Checked; Save(); };
-        _stopOnDisplay.CheckedChanged += (_, _) => { _settings.StopWhenDisplayOff = _stopOnDisplay.Checked; Save(); };
+        _lights.Toggled += async on => await SetLightsAsync(on);
+        _lightsPoll.Tick += async (_, _) => await RefreshLightsAsync();
+        _lightsPoll.Start();
+        Shown += async (_, _) => await RefreshLightsAsync();
 
         Theme.FitCombo(_display, 12);
         Theme.FitCombo(_intensity);
@@ -102,22 +104,25 @@ public sealed class MainForm : Form
         _master.Margin = new Padding(0, 8, 0, 0);
         var brightnessCaption = Caption("Brightness");
         brightnessCaption.Margin = new Padding(18, 14, 3, 0);
-        header.Controls.AddRange([_startStop, brightnessCaption, _master, _masterValue, _summary]);
+        _lights.Size = new Size(Theme.Em(this, 3.2), Theme.Em(this, 1.6));
+        var lightsCaption = Caption("Lights");
+        lightsCaption.Margin = new Padding(18, 14, 3, 0);
+        new ToolTip().SetToolTip(_lights, "Turn the selected bridges' lights on or off (stops sync when turning off)");
+        header.Controls.AddRange([_startStop, lightsCaption, _lights, brightnessCaption, _master, _masterValue, _summary]);
         new ToolTip().SetToolTip(_master, "Brightness for all bridges, on top of each bridge's own brightness");
 
         var options = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-        options.Controls.AddRange([Caption("Capture"), _display, Caption("Intensity"), _intensity, Caption("Theme"), _theme]);
-
-        var display = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-        display.Controls.AddRange([_startOnDisplay, _stopOnDisplay]);
+        var optionsButton = Theme.Button("Options…");
+        optionsButton.Margin = new Padding(12, 3, 3, 3);
+        optionsButton.Click += (_, _) => ShowOptions();
+        options.Controls.AddRange([Caption("Capture"), _display, Caption("Intensity"), _intensity, Caption("Theme"), _theme, optionsButton]);
 
         var addBridge = Theme.Button("Add bridge…");
         addBridge.Click += (_, _) => AddBridge();
         var bridgesHeader = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0, 8, 0, 0) };
         bridgesHeader.Controls.AddRange([new Label { Text = "Bridges", AutoSize = true, Font = new Font(Font.FontFamily, 10f, FontStyle.Bold), Margin = new Padding(3, 11, 10, 0) }, addBridge]);
 
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(10) };
-        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(10) };
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -125,10 +130,9 @@ public sealed class MainForm : Form
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 30));
         grid.Controls.Add(header, 0, 0);
         grid.Controls.Add(options, 0, 1);
-        grid.Controls.Add(display, 0, 2);
-        grid.Controls.Add(bridgesHeader, 0, 3);
-        grid.Controls.Add(_bridges, 0, 4);
-        grid.Controls.Add(_log, 0, 5);
+        grid.Controls.Add(bridgesHeader, 0, 2);
+        grid.Controls.Add(_bridges, 0, 3);
+        grid.Controls.Add(_log, 0, 4);
         Controls.Add(grid);
     }
 
@@ -137,6 +141,8 @@ public sealed class MainForm : Form
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open", null, (_, _) => ShowWindow());
         menu.Items.Add(_trayStartStop);
+        menu.Items.Add(_trayLights);
+        _trayLights.Click += async (_, _) => await SetLightsAsync(!_lights.Checked);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, async (_, _) => await ExitAsync());
         _trayStartStop.Click += async (_, _) => await ToggleSyncAsync();
@@ -227,6 +233,7 @@ public sealed class MainForm : Form
                     return;
                 }
                 await _engine.StartAsync();
+                _lights.Checked = true;   // streaming switches the lights on
             }
         }
         catch (Exception ex)
@@ -295,26 +302,76 @@ public sealed class MainForm : Form
     private async void OnDisplayState(DisplayState state)
     {
         bool first = _displayState.Current is null;
-        var action = _displayState.Update(state, _settings.StartWhenDisplayOn, _settings.StopWhenDisplayOff);
+        var change = _displayState.Update(state);
         Log.Write(first ? $"Display is {state.ToString().ToLowerInvariant()}" : $"Display turned {state.ToString().ToLowerInvariant()}");
+        var plan = DisplayPlan.For(change, _settings, _engine.IsRunning);
+        if (plan == default) return;
         try
         {
-            switch (action)
+            if (change == DisplayChange.TurnedOn)
             {
-                case DisplayAction.StartSync when !_engine.IsRunning && _settings.Bridges.Any(b => b.Enabled && b.IsPaired):
-                    await Task.Delay(2000);   // after waking from sleep, give the network a moment
-                    if (_engine.IsRunning || _displayState.Current == DisplayState.Off) return;
-                    Log.Write("Starting sync (display turned on)");
-                    await _engine.StartAsync();
-                    break;
-                case DisplayAction.StopSync when _engine.IsRunning:
-                    Log.Write("Stopping sync (display turned off)");
-                    await _engine.StopAsync();
-                    break;
+                await Task.Delay(2000);   // after waking from sleep, give the network a moment
+                if (_displayState.Current == DisplayState.Off) return;
+            }
+            if (plan.StopSync && _engine.IsRunning)
+            {
+                Log.Write("Stopping sync (display turned off)");
+                await _engine.StopAsync();
+            }
+            if (plan.StartSync && !_engine.IsRunning && _settings.Bridges.Any(b => b.Enabled && b.IsPaired))
+            {
+                Log.Write("Starting sync (display turned on)");
+                await _engine.StartAsync();
+                _lights.Checked = true;
+            }
+            if (plan.Lights is { } on)
+            {
+                Log.Write($"Turning the lights {(on ? "on" : "off")} (display turned {(on ? "on" : "off")})");
+                await SetLightsAsync(on);
             }
         }
         catch (Exception ex) { Log.Write($"Sync error: {ex.Message}"); }
         finally { RefreshStatus(); }
+    }
+
+    /// <summary>The Lights switch: on/off without syncing. Turning off stops sync first (the stream would override it).</summary>
+    private async Task SetLightsAsync(bool on)
+    {
+        if (_lightsBusy) return;
+        if (on && _engine.IsRunning) { _lights.Checked = true; return; }   // syncing: already on
+        _lightsBusy = true;
+        _lights.Enabled = _trayLights.Enabled = false;
+        _lights.Checked = on;
+        try
+        {
+            if (!on && _engine.IsRunning) await _engine.StopAsync();
+            if (!await LightPower.SetAsync(_settings.Bridges, on))
+                _lights.Checked = await LightPower.AnyOnAsync(_settings.Bridges) ?? !on;
+        }
+        finally
+        {
+            _lightsBusy = false;
+            _lights.Enabled = _trayLights.Enabled = true;
+            _trayLights.Text = _lights.Checked ? "Turn lights off" : "Turn lights on";
+            RefreshStatus();
+        }
+    }
+
+    /// <summary>Show whether the lights are on (they can also be switched by other apps).</summary>
+    private async Task RefreshLightsAsync()
+    {
+        if (_lightsBusy || _engine.IsRunning) return;
+        if (await LightPower.AnyOnAsync(_settings.Bridges) is { } on && !_lightsBusy && !_engine.IsRunning)
+        {
+            _lights.Checked = on;
+            _trayLights.Text = on ? "Turn lights off" : "Turn lights on";
+        }
+    }
+
+    private void ShowOptions()
+    {
+        using var dlg = new OptionsDialog(_settings);
+        if (dlg.ShowDialog(this) == DialogResult.OK) Save();
     }
 
     protected override void SetVisibleCore(bool value)

@@ -260,32 +260,38 @@ public class MasterBrightnessAndDisplayTests
     }
 
     [Fact]
-    public void Initial_display_state_does_nothing()
+    public void Only_real_display_changes_count()
     {
         var t = new DisplayStateTracker();
-        Assert.Equal(DisplayAction.None, t.Update(DisplayState.On, true, true));
+        Assert.Equal(DisplayChange.None, t.Update(DisplayState.On));          // state at app start
+        Assert.Equal(DisplayChange.None, t.Update(DisplayState.Dimmed));
+        Assert.Equal(DisplayChange.None, t.Update(DisplayState.On));          // dimmed → on is not "turned on"
+        Assert.Equal(DisplayChange.TurnedOff, t.Update(DisplayState.Off));
+        Assert.Equal(DisplayChange.None, t.Update(DisplayState.Off));         // repeats ignored
+        Assert.Equal(DisplayChange.TurnedOn, t.Update(DisplayState.On));
+        t.Update(DisplayState.Dimmed);
+        Assert.Equal(DisplayChange.TurnedOff, t.Update(DisplayState.Off));
     }
 
     [Fact]
-    public void Display_on_after_off_starts_only_when_enabled()
+    public void Display_on_turns_lights_on_or_starts_sync()
     {
-        var t = new DisplayStateTracker();
-        t.Update(DisplayState.On, true, false);
-        Assert.Equal(DisplayAction.None, t.Update(DisplayState.Off, true, false));       // stop not enabled
-        Assert.Equal(DisplayAction.StartSync, t.Update(DisplayState.On, true, false));
-        t.Update(DisplayState.Off, false, false);
-        Assert.Equal(DisplayAction.None, t.Update(DisplayState.On, false, false));
+        var o = new AppSettings { LightsOnWhenDisplayOn = true };
+        Assert.Equal(new DisplayPlan(false, false, true), DisplayPlan.For(DisplayChange.TurnedOn, o, syncing: false));
+        Assert.Equal(default, DisplayPlan.For(DisplayChange.TurnedOn, o, syncing: true));    // already on
+        o.StartWhenDisplayOn = true;
+        Assert.Equal(new DisplayPlan(true, false, null), DisplayPlan.For(DisplayChange.TurnedOn, o, syncing: false));   // sync turns them on
+        Assert.Equal(default, DisplayPlan.For(DisplayChange.TurnedOn, new AppSettings(), syncing: false));
     }
 
     [Fact]
-    public void Dimming_does_not_start_but_off_after_dim_stops()
+    public void Display_off_stops_sync_before_turning_lights_off()
     {
-        var t = new DisplayStateTracker();
-        t.Update(DisplayState.On, true, true);
-        Assert.Equal(DisplayAction.None, t.Update(DisplayState.Dimmed, true, true));
-        Assert.Equal(DisplayAction.None, t.Update(DisplayState.On, true, true));        // dim → on is not "turned on"
-        t.Update(DisplayState.Dimmed, true, true);
-        Assert.Equal(DisplayAction.StopSync, t.Update(DisplayState.Off, true, true));
-        Assert.Equal(DisplayAction.None, t.Update(DisplayState.Off, true, true));       // repeats ignored
+        var o = new AppSettings { LightsOffWhenDisplayOff = true };
+        Assert.Equal(new DisplayPlan(false, true, false), DisplayPlan.For(DisplayChange.TurnedOff, o, syncing: true));
+        Assert.Equal(new DisplayPlan(false, false, false), DisplayPlan.For(DisplayChange.TurnedOff, o, syncing: false));
+        var stopOnly = new AppSettings { StopWhenDisplayOff = true };
+        Assert.Equal(new DisplayPlan(false, true, null), DisplayPlan.For(DisplayChange.TurnedOff, stopOnly, syncing: true));
+        Assert.Equal(default, DisplayPlan.For(DisplayChange.TurnedOff, new AppSettings(), syncing: true));
     }
 }
