@@ -21,6 +21,12 @@ single Windows app — like running two copies of the Hue Sync app.
   starts** (in the tray) and **start sync when HueDualSync starts**. *Display*: when Windows turns the screen on,
   **turn the lights on** and/or **start sync**; when it turns the screen off (e.g. display sleep), **turn the lights
   off** and/or **stop sync**. Only real changes count, not the state when the app starts.
+  *TV*: Windows never hears about a TV switched off with its own remote (the HDMI link stays up), so the app can
+  **follow the TV's own power** over the network: **Find TV** searches for it, and standby / on counts as the display
+  turning off / on. Sony Bravia, Samsung (2018+), Roku TVs (TCL, Hisense, Sharp …) and Philips report their power
+  directly, without a key or pairing; any other TV (LG, Vizio, Android / Google TV …) is followed by whether it
+  answers on the network, which only works if it drops off the network in standby. While the TV is off, Windows
+  waking the screen doesn't turn the lights on.
 * Per bridge: **Area** (entertainment area), **Brightness**, **Delay ms** (to line up a slower bridge).
 * A bridge that can't be reached when sync starts (e.g. restarting after a firmware update, or the PC just booted)
   shows *Waiting for the bridge…* and joins by itself once it answers.
@@ -51,6 +57,8 @@ HueDualSync.exe --cli list                   bridges, areas, channel positions
 HueDualSync.exe --cli area <bridge> <areaId> choose area
 HueDualSync.exe --cli enable <bridge> on|off select / deselect
 HueDualSync.exe --cli autostart [on|off]     start with Windows (in the tray)
+HueDualSync.exe --cli tv [find|off|<ip> [kind]]
+        follow a TV's power; kind = sony, samsung, roku, philips or network to force how it is asked
 HueDualSync.exe --cli adjust <bridge> [--light <name>] [key=value …]
         colour settings (no key=value shows them). Keys: saturation (0–300), red green blue (0–200),
         temperature tint (-100…100), gain-red gain-green gain-blue (50–150).
@@ -68,6 +76,7 @@ HueDualSync.exe --cli sync [s]               headless screen sync
 | DXGI desktop duplication, GPU-downscaled to ~256 px wide | `Core/ScreenSampler.cs` |
 | Per bridge: channel → screen region, delay buffer, smoothing, 50 Hz sender, auto-reconnect | `Core/BridgeSession.cs` |
 | One capture fanned out to all enabled bridges | `Core/SyncEngine.cs` |
+| Display on/off: Windows (`GUID_CONSOLE_DISPLAY_STATE`) and the TV's own power (SSDP discovery, brand APIs, network presence) | `Core/DisplayPower.cs`, `Core/TvPower.cs` |
 
 Channel position → screen: `x` (-1 left … 1 right) picks the column, `z` (-1 floor … 1 ceiling) the
 row; each light samples a 34 % × 40 % window there (`ScreenMapping.RegionFor`).

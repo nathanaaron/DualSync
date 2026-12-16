@@ -3,6 +3,27 @@
 All notable changes to HueDualSync. Versions are numeric (v0.1, v0.2, …); v1.0 will be the first
 stable, complete build. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.14] – 2026-12-16
+
+### Added
+- Options → *TV*: **follow the TV's own power**. Windows only notices the display turning off when it
+  turns it off itself (display sleep); a TV switched off with its remote keeps the HDMI link up, so the
+  lights stayed on. The app now asks the TV every 3 s, and the TV going to standby / coming on counts as the
+  display turning off / on (the same *Display* options apply).
+  - **Find TV** searches the network (SSDP) and fills in the address, name and how to ask it; several
+    TVs give a list. **Check** identifies a typed address and shows whether the TV is on.
+  - Read directly, with no key or pairing: **Sony Bravia** (`getPowerStatus`), **Samsung** 2018+
+    (`:8001/api/v2/` `PowerState`; older sets count as on while they answer), **Roku TVs** – TCL,
+    Hisense, Sharp … (`:8060/query/device-info` `power-mode`; Roku sticks are skipped) and **Philips**
+    (`:1925/6/powerstate`). Only the Sony is tested on real hardware.
+  - Any other TV: **network presence** (ping, or a common TV port) – works for TVs that drop off the
+    network in standby. Can also be chosen by hand under *Ask it as*.
+  - A TV that stops answering counts as off only after 4 polls (~12 s), so a network hiccup doesn't
+    switch the lights off.
+  - While the TV is off, Windows waking the screen (e.g. a mouse nudge) doesn't turn the lights on.
+  - CLI: `--cli tv [find|off|<ip> [kind]]`.
+- 4 unit tests (each brand's answer, standby / unreachable → off, the Windows + TV rule) – 38 in total.
+
 ## [0.13] – 2026-12-15
 
 ### Added
@@ -193,6 +214,7 @@ each selectable on its own. Tested against diyHue.
 - `--cli` mode: `pair`, `list`, `area`, `enable`, `sweep` (test colours), `sync` (headless).
 - Verified on diyHue: 50 fps, 0 dropped frames, lights restored when the stream stops.
 
+[0.14]: https://github.com/nathanaaron/DualSync/compare/v0.13...v0.14
 [0.13]: https://github.com/nathanaaron/DualSync/compare/v0.12...v0.13
 [0.12]: https://github.com/nathanaaron/DualSync/compare/v0.11...v0.12
 [0.11]: https://github.com/nathanaaron/DualSync/compare/v0.10...v0.11

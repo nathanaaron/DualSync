@@ -51,6 +51,7 @@ internal static class Cli
                 "area" when a.Length >= 3 => SetArea(a[1], a[2]),
                 "enable" when a.Length >= 3 => SetEnabled(a[1], a[2] == "on"),
                 "autostart" => SetAutostart(a.Length > 1 ? a[1] : null),
+                "tv" => Tv(a.Skip(1).ToArray()).GetAwaiter().GetResult(),
                 "adjust" when a.Length >= 2 => Adjust(a[1], a.Skip(2).ToArray()).GetAwaiter().GetResult(),
                 "sweep" => Sweep(a.Length > 1 ? int.Parse(a[1]) : 10).GetAwaiter().GetResult(),
                 "sync" => Sync(a.Length > 1 ? int.Parse(a[1]) : 15).GetAwaiter().GetResult(),
@@ -73,6 +74,9 @@ internal static class Cli
               area <bridge> <areaId> choose the entertainment area (bridge = name, ip or id)
               enable <bridge> on|off select / deselect a bridge
               autostart [on|off]             start with Windows (in the tray); no argument shows it
+              tv [find|off|<ip> [kind]] follow a TV's own power (find = search the network; kind = sony, samsung,
+                                     roku, philips or network to force how it is asked); no argument
+                                     shows the TV and whether it is on
               adjust <bridge> [--light <name>] [key=value ...]
                                      colour settings for all lights, or one light on top of those;
                                      no key=value shows the current values. Keys: saturation (0-300),
@@ -140,6 +144,35 @@ internal static class Cli
     {
         if (onOff is not null) Autostart.Set(onOff.Equals("on", StringComparison.OrdinalIgnoreCase));
         Console.WriteLine(Autostart.IsEnabled ? $"Starts with Windows: {(Autostart.IsCurrent ? "yes" : "yes, but from another location")}" : "Starts with Windows: no");
+        return 0;
+    }
+
+    private static async Task<int> Tv(string[] args)
+    {
+        var s = AppSettings.Load();
+        string arg = args.FirstOrDefault() ?? "";
+        if (arg == "find")
+        {
+            var tvs = await TvPower.DiscoverAsync(TimeSpan.FromSeconds(3));
+            foreach (var t in tvs) Console.WriteLine($"  {t}");
+            if (tvs.Count == 0) { Console.WriteLine("No TV answered."); return 1; }
+            (s.FollowTv, s.TvIp, s.TvName, s.TvKind) = (true, tvs[0].Ip, tvs[0].Name, tvs[0].Kind);
+            s.Save();
+        }
+        else if (arg == "off") { s.FollowTv = false; s.Save(); }
+        else if (arg.Length > 0)
+        {
+            var tv = await TvPower.IdentifyAsync(arg) ?? throw new ArgumentException($"Nothing answered at {arg}");
+            if (args.Length > 1) tv = tv with { Kind = Enum.Parse<TvKind>(args[1], ignoreCase: true) };   // force how to ask
+            Console.WriteLine($"  {tv}");
+            (s.FollowTv, s.TvIp, s.TvName, s.TvKind) = (true, arg, tv.Name, tv.Kind);
+            s.Save();
+        }
+        if (!s.FollowTv) { Console.WriteLine($"Following a TV: no{(s.TvIp.Length > 0 ? $" (last: {s.TvIp})" : "")}"); return 0; }
+        var power = await TvPower.GetPowerAsync(s.TvKind, s.TvIp);
+        Console.WriteLine($"Following {(s.TvName.Length > 0 ? s.TvName + " " : "")}at {s.TvIp} ({TvPower.Describe(s.TvKind)}): " +
+                          (power switch { DisplayState.On => "on", DisplayState.Off => "standby", _ => "not answering" }));
+        Console.WriteLine("(a running HueDualSync picks this up after a restart, or set it in Options)");
         return 0;
     }
 

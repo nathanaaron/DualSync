@@ -32,6 +32,10 @@ public sealed class MainForm : Form
     private bool _briPending, _briSending;
     private readonly DisplayStateTracker _displayState = new();
     private IntPtr _displayNotify;
+    // the TV's own power (Windows doesn't notice a TV switched off with its remote)
+    private readonly System.Windows.Forms.Timer _tvPoll = new() { Interval = 3000 };
+    private TvPowerTracker _tv = new();
+    private bool _tvPolling, _tvUnreachableLogged;
 
     public MainForm(AppSettings settings, bool startHidden)
     {
@@ -88,6 +92,8 @@ public sealed class MainForm : Form
         _lightsPoll.Tick += async (_, _) => await RefreshLightsAsync();
         _lightsPoll.Start();
         Shown += async (_, _) => await RefreshLightsAsync();
+        _tvPoll.Tick += async (_, _) => await PollTvAsync();
+        ApplyTvOption();
 
         Theme.FitCombo(_display, 12);
         Theme.FitCombo(_intensity);
@@ -308,11 +314,68 @@ public sealed class MainForm : Form
         base.WndProc(ref m);
     }
 
-    private async void OnDisplayState(DisplayState state)
+    private void OnDisplayState(DisplayState state)
     {
         bool first = _displayState.Current is null;
         var change = _displayState.Update(state);
         Log.Write(first ? $"Display is {state.ToString().ToLowerInvariant()}" : $"Display turned {state.ToString().ToLowerInvariant()}");
+        var tv = _settings.FollowTv ? _tv.Current : null;
+        if (change == DisplayChange.TurnedOn && !DisplaySources.Accept(DisplaySource.Windows, change, tv))
+        {
+            Log.Write("Ignoring it: the TV is off");
+            return;
+        }
+        HandleDisplayChange(change, "display", () => _displayState.Current != DisplayState.Off);
+    }
+
+    /// <summary>Starts or stops TV polling to match the options.</summary>
+    private void ApplyTvOption()
+    {
+        _tv = new TvPowerTracker();   // a new TV (or turning it back on) starts from "unknown", like app start
+        _tvUnreachableLogged = false;
+        bool on = _settings.FollowTv && _settings.TvIp.Length > 0;
+        _tvPoll.Enabled = on;
+        if (on) _ = PollTvAsync();
+    }
+
+    private async Task PollTvAsync()
+    {
+        if (_tvPolling || !_settings.FollowTv || _settings.TvIp.Length == 0) return;
+        _tvPolling = true;
+        var tracker = _tv;
+        string name = _settings.TvName.Length > 0 ? _settings.TvName : "TV";
+        try
+        {
+            if (_settings.TvKind == TvKind.Unknown)
+            {
+                // chosen by address only (e.g. from the command line): find out what it is once
+                var found = await TvPower.IdentifyAsync(_settings.TvIp);
+                if (tracker != _tv || found is null) return;
+                (_settings.TvKind, _settings.TvName) = (found.Kind, _settings.TvName.Length > 0 ? _settings.TvName : found.Name);
+                Log.Write($"TV at {_settings.TvIp}: {found}");
+                Save();
+            }
+            var polled = await TvPower.GetPowerAsync(_settings.TvKind, _settings.TvIp);
+            if (tracker != _tv) return;   // the TV option changed meanwhile
+            bool first = tracker.Current is null && polled is not null;
+            var change = tracker.Update(polled);
+            if (polled is null && tracker.Unreachable && !_tvUnreachableLogged)
+            {
+                _tvUnreachableLogged = true;
+                Log.Write($"{name} is not answering at {_settings.TvIp}{(change == DisplayChange.TurnedOff ? ", treating it as off" : "")}");
+            }
+            if (polled is not null && _tvUnreachableLogged) { _tvUnreachableLogged = false; Log.Write($"{name} is answering again"); }
+            if (first) Log.Write($"{name} is {(polled == DisplayState.On ? "on" : "in standby")}");
+            else if (polled is not null && change != DisplayChange.None) Log.Write($"{name} turned {(change == DisplayChange.TurnedOn ? "on" : "off")}");
+            if (change != DisplayChange.None)
+                HandleDisplayChange(change, "TV", () => _settings.FollowTv && tracker == _tv && tracker.Current != DisplayState.Off);
+        }
+        finally { _tvPolling = false; }
+    }
+
+    /// <summary>Does what the Options ask for when the display (Windows' or the TV) turns on or off.</summary>
+    private async void HandleDisplayChange(DisplayChange change, string what, Func<bool> stillOn)
+    {
         var plan = DisplayPlan.For(change, _settings, _engine.IsRunning);
         if (plan == default) return;
         try
@@ -320,22 +383,22 @@ public sealed class MainForm : Form
             if (change == DisplayChange.TurnedOn)
             {
                 await Task.Delay(2000);   // after waking from sleep, give the network a moment
-                if (_displayState.Current == DisplayState.Off) return;
+                if (!stillOn()) return;
             }
             if (plan.StopSync && _engine.IsRunning)
             {
-                Log.Write("Stopping sync (display turned off)");
+                Log.Write($"Stopping sync ({what} turned off)");
                 await _engine.StopAsync();
             }
             if (plan.StartSync && !_engine.IsRunning && _settings.Bridges.Any(b => b.Enabled && b.IsPaired))
             {
-                Log.Write("Starting sync (display turned on)");
+                Log.Write($"Starting sync ({what} turned on)");
                 await _engine.StartAsync();
                 _lights.Checked = true;
             }
             if (plan.Lights is { } on)
             {
-                Log.Write($"Turning the lights {(on ? "on" : "off")} (display turned {(on ? "on" : "off")})");
+                Log.Write($"Turning the lights {(on ? "on" : "off")} ({what} turned {(on ? "on" : "off")})");
                 await SetLightsAsync(on);
             }
         }
@@ -415,7 +478,10 @@ public sealed class MainForm : Form
     private void ShowOptions()
     {
         using var dlg = new OptionsDialog(_settings);
-        if (dlg.ShowDialog(this) == DialogResult.OK) Save();
+        var tvBefore = (_settings.FollowTv, _settings.TvIp, _settings.TvKind);
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        Save();
+        if ((_settings.FollowTv, _settings.TvIp, _settings.TvKind) != tvBefore) ApplyTvOption();
     }
 
     protected override void SetVisibleCore(bool value)
@@ -440,6 +506,7 @@ public sealed class MainForm : Form
     {
         _exiting = true;
         _uiTimer.Stop();
+        _tvPoll.Stop();
         await _engine.StopAsync();
         _engine.Dispose();
         _tray.Visible = false;

@@ -7,6 +7,11 @@ Planned changes and known bugs. Move items to `CHANGELOG.md` when they ship.
 
 ## Features
 - [ ] Global hotkey to start/stop sync.
+- [ ] TV power for **LG webOS** and **Vizio** (both need a one-time pairing prompt on the TV for a real
+      power reading; today they fall back to network presence) and Android / Google TV.
+- [ ] Test the Samsung, Roku and Philips TV power readers on real TVs (only the Sony is tested).
+- [ ] Optionally switch the TV off too when turning the lights off (needs the TV's key / pairing).
+- [ ] PC monitors: read power over DDC/CI (VCP 0xD6) for monitors switched off with their button.
 - [ ] Find bridges automatically (mDNS / Hue discovery) instead of typing the IP.
 - [ ] Follow a bridge whose IP changes (look it up again by bridge id instead of needing a re-pair).
 - [ ] Per-light brightness and delay, alongside the per-light colour settings.

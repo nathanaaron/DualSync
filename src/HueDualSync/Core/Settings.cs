@@ -144,6 +144,12 @@ public sealed class AppSettings
     public bool LightsOnWhenDisplayOn { get; set; }
     /// <summary>Switch the selected bridges' lights off when the display turns off (stops sync first).</summary>
     public bool LightsOffWhenDisplayOff { get; set; }
+    /// <summary>Also treat the TV going to standby / coming on as the display turning off / on.</summary>
+    public bool FollowTv { get; set; }
+    public string TvIp { get; set; } = "";
+    public string TvName { get; set; } = "";
+    /// <summary>How to ask the TV for its power (found when the TV is chosen; Unknown = find out on first use).</summary>
+    public TvKind TvKind { get; set; }
 
     public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HueDualSync");
     private static string FilePath => Path.Combine(Folder, "settings.json");

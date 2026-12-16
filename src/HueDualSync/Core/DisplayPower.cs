@@ -48,6 +48,19 @@ public readonly record struct DisplayPlan(bool StartSync, bool StopSync, bool? L
     }
 }
 
+public enum DisplaySource { Windows, Tv }
+
+public static class DisplaySources
+{
+    /// <summary>
+    /// Whether a change from one source should be acted on. While the TV is known to be off, Windows waking
+    /// the display (e.g. a mouse nudge) must not turn the lights on: nobody is watching.
+    /// </summary>
+    public static bool Accept(DisplaySource source, DisplayChange change, DisplayState? tv) =>
+        change != DisplayChange.None &&
+        !(source == DisplaySource.Windows && change == DisplayChange.TurnedOn && tv == DisplayState.Off);
+}
+
 /// <summary>Windows display on/off notifications for a window (WM_POWERBROADCAST / GUID_CONSOLE_DISPLAY_STATE).</summary>
 public static class DisplayPower
 {

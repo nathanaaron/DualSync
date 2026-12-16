@@ -320,3 +320,56 @@ public class TemporaryErrorTests
         Assert.False(BridgeSession.IsTemporary(new InvalidOperationException("Choose an entertainment area for this bridge")));
     }
 }
+
+public class TvPowerTests
+{
+    [Fact]
+    public void Reads_each_brands_power_status()
+    {
+        Assert.Equal(DisplayState.On, TvPower.ParseSony("""{"result":[{"status":"active"}],"id":50}"""));
+        Assert.Equal(DisplayState.Off, TvPower.ParseSony("""{"result":[{"status":"standby"}],"id":50}"""));
+        Assert.Null(TvPower.ParseSony("""{"error":[403,"Forbidden"],"id":50}"""));
+        Assert.Null(TvPower.ParseSony("<html>"));
+        Assert.Equal(DisplayState.Off, TvPower.ParseSamsung("""{"device":{"PowerState":"standby","name":"[TV] Samsung"}}"""));
+        Assert.Equal(DisplayState.On, TvPower.ParseSamsung("""{"device":{"PowerState":"on"}}"""));
+        Assert.Equal(DisplayState.On, TvPower.ParseSamsung("""{"device":{"name":"[TV] 2016"}}"""));   // older sets: answering = on
+        Assert.Equal(DisplayState.On, TvPower.ParseRoku("<device-info><power-mode>PowerOn</power-mode></device-info>"));
+        Assert.Equal(DisplayState.Off, TvPower.ParseRoku("<device-info><power-mode>DisplayOff</power-mode></device-info>"));
+        Assert.Equal(DisplayState.Off, TvPower.ParsePhilips("""{"powerstate":"Standby"}"""));
+        Assert.Equal(DisplayState.On, TvPower.ParsePhilips("""{"powerstate":"On"}"""));
+    }
+
+    [Fact]
+    public void Standby_and_coming_on_are_display_changes_but_the_first_answer_is_not()
+    {
+        var t = new TvPowerTracker();
+        Assert.Equal(DisplayChange.None, t.Update(DisplayState.On));        // app started with the TV on
+        Assert.Equal(DisplayChange.TurnedOff, t.Update(DisplayState.Off));  // remote: standby
+        Assert.Equal(DisplayChange.None, t.Update(DisplayState.Off));
+        Assert.Equal(DisplayChange.TurnedOn, t.Update(DisplayState.On));
+    }
+
+    [Fact]
+    public void A_tv_that_stops_answering_counts_as_off_only_after_several_polls()
+    {
+        var t = new TvPowerTracker();
+        Assert.Equal(DisplayChange.None, t.Update(null));   // never answered: unknown, never "off"
+        t.Update(DisplayState.On);
+        for (int i = 1; i < TvPowerTracker.MissesForOff; i++) Assert.Equal(DisplayChange.None, t.Update(null));   // a hiccup
+        Assert.Equal(DisplayChange.None, t.Update(DisplayState.On));
+        for (int i = 1; i < TvPowerTracker.MissesForOff; i++) t.Update(null);
+        Assert.Equal(DisplayChange.TurnedOff, t.Update(null));
+        Assert.Equal(DisplayChange.None, t.Update(null));
+        Assert.Equal(DisplayChange.TurnedOn, t.Update(DisplayState.On));
+    }
+
+    [Fact]
+    public void Windows_waking_the_display_is_ignored_while_the_tv_is_off()
+    {
+        Assert.False(DisplaySources.Accept(DisplaySource.Windows, DisplayChange.TurnedOn, DisplayState.Off));
+        Assert.True(DisplaySources.Accept(DisplaySource.Windows, DisplayChange.TurnedOn, DisplayState.On));
+        Assert.True(DisplaySources.Accept(DisplaySource.Windows, DisplayChange.TurnedOn, null));   // not following a TV
+        Assert.True(DisplaySources.Accept(DisplaySource.Windows, DisplayChange.TurnedOff, DisplayState.Off));
+        Assert.True(DisplaySources.Accept(DisplaySource.Tv, DisplayChange.TurnedOn, DisplayState.On));
+    }
+}
